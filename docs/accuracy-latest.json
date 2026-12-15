@@ -1,58 +1,58 @@
 {
-  "version": "1.6.4",
-  "date": "2026-11-20",
+  "version": "1.6.5",
+  "date": "2026-12-15",
   "languageToolVersion": "6.6",
-  "harperVersion": "3.3.0",
+  "harperVersion": "3.4.0",
   "spelling": {
     "aalto": {
-      "caught": 69.1,
-      "topOne": 56,
-      "topThree": 60.8,
+      "caught": 69,
+      "topOne": 55.3,
+      "topThree": 61.3,
       "languageTool": 48.7,
       "harper": 53
     },
     "twitter": {
       "caught": 88.6,
-      "topOne": 74,
-      "topThree": 80.1,
+      "topOne": 76.6,
+      "topThree": 82.7,
       "languageTool": 59.4,
       "harper": 61.1
     },
     "wikipedia": {
-      "caught": 98.5,
-      "topOne": 91.9,
-      "topThree": 96,
-      "languageTool": 84.3,
-      "harper": 81.8
+      "caught": 98.6,
+      "topOne": 94.4,
+      "topThree": 97.3,
+      "languageTool": 84.7,
+      "harper": 82.1
     },
     "birkbeck": {
-      "caught": 91.3,
-      "topOne": 44.8,
-      "topThree": 54.8,
-      "languageTool": 36.7,
-      "harper": 36.1
+      "caught": 92.3,
+      "topOne": 53.6,
+      "topThree": 64.8,
+      "languageTool": 37.1,
+      "harper": 36.5
     },
     "holbrook": {
-      "caught": 59.1,
-      "topOne": 32.8,
-      "topThree": 40,
+      "caught": 58.9,
+      "topOne": 34.2,
+      "topThree": 42.1,
       "languageTool": 25.3,
-      "harper": 18.4
+      "harper": 18.5
     }
   },
   "grammar": {
     "fixes": {
-      "wordwarden": 70.3,
+      "wordwarden": 72.2,
       "languageTool": 60.2,
       "harper": 64
     },
     "falseAlarms": {
-      "wordwarden": 5.5,
+      "wordwarden": 5.2,
       "languageTool": 12.8,
       "harper": 11.8
     },
     "recall": {
-      "wordwarden": 64.2,
+      "wordwarden": 63.9,
       "languageTool": 72.7,
       "harper": 66.4
     }

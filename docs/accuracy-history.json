@@ -139,6 +139,21 @@
         "fixes": 70.3,
         "falseAlarms": 5.5
       }
+    },
+    {
+      "version": "v1.6.5",
+      "date": "2026-12-15",
+      "splitVersion": 2,
+      "wordwarden": {
+        "wikipedia": 94.4,
+        "twitter": 76.6,
+        "aalto": 55.3,
+        "birkbeck": 53.6,
+        "holbrook": 34.2,
+        "recall": 63.9,
+        "fixes": 72.2,
+        "falseAlarms": 5.2
+      }
     }
   ]
 }
