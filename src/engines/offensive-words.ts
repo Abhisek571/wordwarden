@@ -17,3 +17,9 @@ export const VULGAR_WORDS: ReadonlySet<string> = new Set([
   'anal', 'anus', 'boob', 'boobs', 'booby', 'cock', 'cum', 'cunt', 'dick', 'dildo', 'horny', 'orgasm', 'penis', 'pimp',
   'porn', 'pussy', 'rape', 'raped', 'rapist', 'scrotum', 'semen', 'slut', 'tit', 'tits', 'twat', 'vagina', 'whore',
 ]);
+
+/**
+ * Swearing, which a typo of it may mean (`fuckn`), but which is never offered for a word that only shares most of its
+ * letters ("Futhermore" → "Motherfucker"). Whole words, or words built on these, so "cocktail" and "Dickens" stay.
+ */
+export const SWEARING = /^(?:mother)?fuck|fuck(?:er|ers|ing|ed|s)?$|^(?:bull)?shit|^bitch|^bastard|^cunt|^piss(?:ed)?$|^whores?$|^dicks?$|^cocks?$/u;

@@ -5,20 +5,26 @@
 // are never written). The score of each weight set is the share of right words ranked first, plus a quarter of the
 // share in the first three, averaged over the four sets so each counts the same. From several starting points, each
 // weight is moved up and down in turn while the score rises, with smaller steps once none does; the best is kept.
-// Usage: node scripts/rank-weights.mjs <rank-cases.jsonl>
-import { readFileSync } from 'node:fs';
+// The `likelihood` signal in the file comes from a table learned from these same cases, which would make it look better
+// than it is; it is worked out again here with tables that did not see the case's right word.
+// Usage: node scripts/rank-weights.mjs <rank-cases.jsonl>   (Node 22.18 or newer, which reads TypeScript)
+import { createSlipScorer } from '../src/engines/chunk-slips.ts';
+import { crossFittedTables, foldOf } from './chunk-slips.mjs';
+import { readRankCases, tunePairs } from './rank-cases.mjs';
 
 const NAMES = Object.freeze([
   'frequency', 'commonTypo', 'keySlip', 'endingMatch', 'byEar', 'slip', 'context', 'droppedG',
   'twoEdits', 'threeEdits', 'moreEdits',
+  'sharedLetters', 'missingLetters', 'extraLetters', 'firstLetter', 'sameConsonants', 'likelihood',
 ]);
 // Where each run starts. The first fit started from the old hand-set multipliers (a left-out or swapped letter ×100,
-// a slipped finger or kept ending ×10, a word that sounds right ×2, in powers of two); these are its result.
+// a slipped finger or kept ending ×10, a word that sounds right ×2, in powers of two); these are its result, with the
+// later signals (shared letters to same consonants) started at round numbers near where a logistic fit put them.
 const START = Object.freeze({
-  frequency: 2, commonTypo: 12.19, keySlip: 4.4, endingMatch: 5.76, byEar: 2.92, slip: 1.95, context: 1,
-  droppedG: 8,
+  frequency: 2, commonTypo: 5, keySlip: 5, endingMatch: 3, byEar: 0, slip: 1.5, context: 1,
+  droppedG: 8, sharedLetters: 30, missingLetters: 3, extraLetters: -3, firstLetter: 8, sameConsonants: 4, likelihood: 1,
 });
-const DISTANCE_STARTS = Object.freeze({ twoEdits: [-10, -16], threeEdits: [-20, -26, -32], moreEdits: [-30, -40] });
+const DISTANCE_STARTS = Object.freeze({ twoEdits: [-6, -12], threeEdits: [-16, -22], moreEdits: [-20, -32] });
 const DROPPED_G_STARTS = Object.freeze([0, 8]);
 const TIER_GAP = 1e6;
 // Weights set by hand, not fitted (see RANK_WEIGHTS): the personal-word weight.
@@ -38,16 +44,18 @@ function readCases(path) {
   const signals = [];
   const tiers = [];
   const isTarget = [];
-  for (const line of readFileSync(path, 'utf8').split(/\r?\n/u)) {
-    if (line.trim().length === 0) continue;
-    const item = JSON.parse(line);
+  const items = readRankCases(path);
+  const slipTables = crossFittedTables(tunePairs(items));
+  for (const item of items) {
     if (item.candidates.length === 0) continue;
     if (!sets.includes(item.set)) sets.push(item.set);
     caseSet.push(sets.indexOf(item.set));
     caseStart.push(tiers.length);
     const wanted = new Set(item.targets);
+    const likelihoodOf = createSlipScorer(slipTables[foldOf(item.targets[0])], item.misspelling.toLocaleLowerCase('en'));
     for (const candidate of item.candidates) {
-      for (const name of NAMES) signals.push(candidate.signals[name] ?? 0);
+      const likelihood = likelihoodOf(candidate.word.toLocaleLowerCase('en'));
+      for (const name of NAMES) signals.push(name === 'likelihood' ? likelihood : candidate.signals[name] ?? 0);
       let fixed = 0;
       for (const [name, weight] of Object.entries(FIXED)) fixed += weight * (candidate.signals[name] ?? 0);
       tiers.push(candidate.tier * TIER_GAP + fixed);

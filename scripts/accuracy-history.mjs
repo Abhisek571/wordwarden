@@ -4,6 +4,8 @@
 // Usage: node scripts/accuracy-history.mjs [report.json] [history.json] [out.svg]
 // With a report (from `npm run evaluate:benchmarks` with WORDWARDEN_BENCHMARK_REPORT set), the row for
 // the version in package.json is added or replaced first. Without one, the chart is only redrawn.
+// Rows keep the split the word lists were scored with (SPLIT_VERSION in benchmark-split.mjs; none for the rows before
+// it was recorded). Scores from different splits are not comparable, so those lines break where it changes.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const [reportPath, historyArg, outArg] = process.argv.slice(2);
@@ -23,17 +25,24 @@ const MEASURES = [
   ['falseAlarms', 'False alarms (JFLEG)', '#8a8884', (r) => r['jfleg-holdout']?.cleanText?.flaggedSentencesPct, true],
 ];
 
+const SPLIT_MEASURES = new Set(['wikipedia', 'birkbeck']);
+
 const history = JSON.parse(readFileSync(historyPath, 'utf8'));
 if (!Array.isArray(history.rows)) throw new TypeError('The history file needs a "rows" array.');
 
 if (reportPath) {
   const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+  if (report.scoring?.partial) throw new Error(`${reportPath} is from a run with datasets missing; it is not charted.`);
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const pick = (source) => Object.fromEntries(
     MEASURES.map(([key, , , read]) => [key, read(source)]).filter(([, value]) => typeof value === 'number'),
   );
-  const row = { version: `v${version}`, date: new Date().toISOString().slice(0, 10), wordwarden: pick(report) };
-  const index = history.rows.findIndex((existing) => existing.version === row.version);
+  const splitVersion = report.scoring?.splitVersion;
+  const row = {
+    version: `v${version}`, date: new Date().toISOString().slice(0, 10),
+    ...(splitVersion === undefined ? {} : { splitVersion }), wordwarden: pick(report),
+  };
+  const index = history.rows.findIndex((existing) => existing.version === row.version && existing.splitVersion === splitVersion);
   if (index === -1) history.rows.push(row);
   else history.rows[index] = row;
   writeFileSync(historyPath, `${JSON.stringify(history, null, 2)}\n`);
@@ -76,20 +85,45 @@ rows.forEach((row, i) => {
   parts.push(`<text x="${xFor(i).toFixed(1)}" y="${bottom + 33}" font-size="10.5" fill="${muted}" text-anchor="middle">${row.date}</text>`);
 });
 
+const splitChanges = rows.flatMap((row, i) => (i > 0 && row.splitVersion !== rows[i - 1].splitVersion ? [i] : []));
+for (const i of splitChanges) {
+  const x = ((xFor(i - 1) + xFor(i)) / 2).toFixed(1);
+  parts.push(`<line x1="${x}" y1="${top}" x2="${x}" y2="${bottom}" stroke="${muted}" stroke-dasharray="1 3"/>`);
+  parts.push(`<text x="${x}" y="${top - 6}" font-size="10.5" fill="${muted}" text-anchor="middle">word lists split anew</text>`);
+}
+
+/** The points of a line, cut wherever the method changes into runs that can be compared with each other. */
+function comparableRuns(key, points) {
+  if (!SPLIT_MEASURES.has(key)) return [points];
+  const runs = [];
+  for (const point of points) {
+    const run = runs.at(-1);
+    if (run !== undefined && run[0].splitVersion === point.splitVersion) run.push(point);
+    else runs.push([point]);
+  }
+  return runs;
+}
+
 // Every line ends in a label. Labels that would sit on top of each other are nudged apart, and a thin
 // connector shows which point a moved label belongs to.
 const labels = [];
 for (const [key, name, color, , lowerIsBetter] of MEASURES) {
-  const points = rows.map((row, i) => [xFor(i), row.wordwarden[key]]).filter(([, value]) => typeof value === 'number');
+  const points = rows
+    .map((row, i) => ({ x: xFor(i), value: row.wordwarden[key], splitVersion: row.splitVersion }))
+    .filter(({ value }) => typeof value === 'number')
+    .map((point) => ({ ...point, y: yFor(point.value) }));
   if (points.length === 0) continue;
-  const placed = points.map(([x, value]) => [x, yFor(value), value]);
+  const runs = comparableRuns(key, points);
   const dash = lowerIsBetter ? ' stroke-dasharray="6 4"' : '';
-  if (placed.length > 1) parts.push(`<path d="${path(placed)}" fill="none" stroke="${color}" stroke-width="2.25"${dash}/>`);
-  for (const [x, y] of placed) parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.75" fill="${color}"/>`);
-  const [, lastY, lastValue] = placed[placed.length - 1];
-  const previous = placed.length > 1 ? placed[placed.length - 2][2] : lastValue;
-  const change = lastValue - previous;
-  const improved = lowerIsBetter ? change < 0 : change > 0;
+  for (const run of runs.filter(({ length }) => length > 1)) {
+    parts.push(`<path d="${path(run.map(({ x, y }) => [x, y]))}" fill="none" stroke="${color}" stroke-width="2.25"${dash}/>`);
+  }
+  for (const { x, y } of points) parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.75" fill="${color}"/>`);
+  const { y: lastY, value: lastValue } = points[points.length - 1];
+  // No change is shown for the first release of a new split: there is nothing to compare it with.
+  const previous = runs[runs.length - 1].at(-2);
+  const change = previous === undefined ? null : lastValue - previous.value;
+  const improved = change !== null && (lowerIsBetter ? change < 0 : change > 0);
   labels.push({ name, color, y: lastY, pointY: lastY, value: lastValue, change, improved });
 }
 labels.sort((a, b) => a.y - b.y);
@@ -109,7 +143,7 @@ for (const label of labels) {
   // The change from the previous release follows the value in brackets, green when it improved, red when
   // it got worse, grey when it stayed the same.
   let change = '';
-  if (rows.length > 1) {
+  if (label.change !== null) {
     const same = Math.abs(label.change) < 0.05;
     const sign = same ? '±' : label.change > 0 ? '+' : '−';
     const tone = same ? muted : label.improved ? good : bad;

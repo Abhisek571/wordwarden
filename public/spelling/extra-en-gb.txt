@@ -380,7 +380,6 @@ beechwood
 beefeater
 beersheba
 beira
-bel
 belfort
 belgorod
 belgravia
@@ -943,7 +942,6 @@ cotta
 cottbus
 couloir
 councillorship
-counselor
 counterintuitive
 counterpunch
 coverages
@@ -1849,7 +1847,6 @@ homs
 homunculus
 honan
 hondo
-honor
 hoo
 hooghly
 hor
@@ -2622,7 +2619,6 @@ mogilev
 mojo
 moke
 mol
-mold
 moline
 moly
 monaghan

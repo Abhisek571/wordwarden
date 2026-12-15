@@ -12627,6 +12627,7 @@ anionic/JN
 anise/Nmg
 aniseed/Nmg
 anisette/Ng
+anisotropy/Nmg
 ankh/~N0g
 ankhs/N9
 ankle/~NgSV
@@ -16649,6 +16650,7 @@ caption/~NSgVdG
 captious/JYp
 captiousness/Ng
 captivate/VdSGJn
+captivatingly/R
 captivation/Ng
 captivator/NSg
 captive/~NSgJV
@@ -17090,7 +17092,7 @@ centavo/NSg
 centenarian/NgSJ
 centenary/~JNSgV
 centennial/~JYNgS
-center/~NgJVdG<
+center/~NgJVdGe<
 centerboard/NSg<
 centerfold/NgS<
 centerpiece/~NgS<
@@ -17113,7 +17115,7 @@ centrality/Ng
 centralization/Nge
 centralize/VGdSe
 centralizer/NgS
-centre/NgSVGd!@_₹
+centre/NgSVGde!@_₹
 centre-left/NgS!@_₹
 centre-left/J!@_₹
 centre-right/NgS!@_₹
@@ -18953,6 +18955,7 @@ conform/~VZB
 conformable/JU
 conformal/~J
 conformance/~Nmg
+conformant/J
 conformism/Nmg
 conformist/~NSgJ
 conformity/~Nmg
@@ -19401,6 +19404,7 @@ copperplate/NgV
 coppery/J
 copping/V6
 copra/Ng
+coprocessor/NgS
 copse/NSgV
 copter/NSgV
 copula/NSg
@@ -22064,6 +22068,7 @@ documented/~VU
 dodder/VdGSNg
 doddery/J
 doddle/NV
+dodecahedron/NgS
 dodge/~Vd>GSNgJZ
 dodgem/NS
 dodger/~Ng
@@ -22185,6 +22190,7 @@ door to door/R
 door-to-door/S
 door's
 doorbell/NgSV
+doorframe/NgS
 doorjamb/NS
 doorkeeper/NgS
 doorknob/NgS
@@ -25621,6 +25627,8 @@ follow/~Vd>GSNZz
 follower/~NgS
 following/~JPNwgSV
 followup/NgS
+follow-up/JNgS
+follow up/V/
 folly/~NSgV
 foment/VGdSN
 fomentation/Nmg
@@ -29546,6 +29554,7 @@ iconoclasm/Ng
 iconoclast/~NSg
 iconoclastic/J
 iconography/~Nwg
+icosahedron/NgS
 ictus/Ng
 icy/~J^>p
 id/~NSgIY
@@ -30563,7 +30572,7 @@ instilled/VtT
 instilling/V6
 instinct/~NgSJv
 instinctive/JY
-instinctual/J
+instinctual/JY
 institute/~NgSVGd>JXZn
 instituter/Ng
 institution/~Ng
@@ -34952,6 +34961,7 @@ moi/~I
 moiety/NSg
 moil/VdGSNg
 moire/NSg
+moissanite/Nmg
 moist/~J^Y>pNVXn
 moisten/Vd>GZ
 moistener/NgS
@@ -36987,6 +36997,7 @@ ochre/NwgSJV!@_₹
 ocker/NSVJ
 octagon/~NgS
 octagonal/~J
+octahedron/NgS
 octal/NJ
 octane/~NwgS
 octave/~NgSVJ
@@ -40023,8 +40034,9 @@ polygon/~NSg
 polygonal/~J
 polygraph/N0gVGd
 polygraphs/N9V
+polyhedra/N9
 polyhedral/~J
-polyhedron/~NSg
+polyhedron/~N0Sg
 polymath/~N0g
 polymaths/N9
 polymer/~NwSg
@@ -40034,9 +40046,11 @@ polymerisation/Nmg!_₹
 polymerise/VGdS!_₹
 polymerization/~Nmg
 polymerize/VGdS
+polymorph/N0g
 polymorphic/J
 polymorphism/NmgS
 polymorphous/J
+polymorphs/N9
 polynomial/~NgSJ
 polyp/NgS
 polyphonic/~J
@@ -40398,6 +40412,8 @@ preamplifier/NSg
 prearrange/VGdSL
 prearrangement/Ng
 preassigned/J
+prebind/VSg
+prebound/tT
 prebuild/VGS
 prebuilt/J
 precalculate/VGdS
@@ -42573,7 +42589,8 @@ relish/NgSVGd
 relist/VSGd
 relive/VdSGB!_₹
 reloader/NgS
-relocate/~VB
+relocate/~VdSGB
+relocation/NgS
 reluctance/~Ng
 reluctant/~JY
 rely/~VGdS
@@ -44043,6 +44060,7 @@ scandalize/VdSG
 scandalmonger/NSg
 scandalous/~JY
 scandium/Nmg
+scannability/Nmg
 scannable/J
 scanned/~JVtT
 scanner/~NSg
@@ -48339,7 +48357,7 @@ sussed out/V†
 susses out/V†
 sussing out/V†
 sustain/~VdGSNB
-sustainability/~Nmg
+sustainability/~NmgU
 sustainable/~JNU
 sustainably/Ry
 sustenance/Ng
@@ -53911,7 +53929,8 @@ zipper/~NgSVdG
 zipping/V6U
 zippy/J^>
 zircon/NgS
-zirconium/~Ng
+zirconia/Nmg
+zirconium/~Nmg
 zit/NSg
 zither/NgSV
 zloty/NSg
@@ -54276,6 +54295,12 @@ Logotherapy/Sg
 Longreads/Og
 Lua/Og              # programming language
 LuaTeX/Og           # TeX-based typesetting engine
+M1                  # Apple Silicon
+M2                  # Apple Silicon
+M3                  # Apple Silicon
+M4                  # Apple Silicon
+M5                  # Apple Silicon
+M6                  # Apple Silicon
 MAGA/ONwgS
 MCP/Ng              # model context protocol
 MMO/NgS             # massively multiplayer online
@@ -54401,6 +54426,7 @@ RL/Nmg              # reinforcement learning
 RNN/NgS             # recurrent neural network
 RPC/ONSg            # remote procedure call
 RPG/NgS             # role-playing game
+RTOS/N              # real-time operating system
 RTX/NSg
 Raytheon/Og
 React Native/Og     # framework

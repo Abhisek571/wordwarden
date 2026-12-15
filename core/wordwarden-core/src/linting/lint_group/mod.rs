@@ -1,14 +1,9 @@
 mod flat_config;
 mod structured_config;
 
-use std::{collections::BTreeMap, hash::BuildHasher, num::NonZero, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
-use {
-    foldhash::quality::RandomState,
-    hashbrown::{HashMap, HashSet},
-    lru::LruCache,
-    smallvec::SmallVec,
-};
+use {hashbrown::HashMap, smallvec::SmallVec};
 
 // Individual Linters
 use super::a_part::APart;
@@ -45,6 +40,7 @@ use super::bare_bones::BareBones;
 use super::barely_un::BarelyUn;
 use super::be_allowed::BeAllowed;
 use super::behind_the_scenes::BehindTheScenes;
+use super::bellow_below::BellowBelow;
 use super::best_of_all_time::BestOfAllTime;
 use super::better_off_served::BetterOffServed;
 use super::boring_words::BoringWords;
@@ -150,6 +146,7 @@ use super::in_favour_of_doing::InFavourOfDoing;
 use super::in_on_the_cards::InOnTheCards;
 use super::in_stock::InStock;
 use super::in_time_from_now::InTimeFromNow;
+use super::indefinite_pronoun_have::IndefinitePronounHave;
 use super::inflected_verb_after_to::InflectedVerbAfterTo;
 use super::interested_in::InterestedIn;
 use super::it_looks_like_that::ItLooksLikeThat;
@@ -360,7 +357,7 @@ use crate::{
         {ExprLinter, HtmlDescriptionLinter, Lint, Linter},
     },
     spell::Dictionary,
-    {Dialect, Document, Span, TokenStringExt},
+    {Dialect, Document},
 };
 
 pub use flat_config::FlatConfig;
@@ -378,20 +375,11 @@ pub struct LintGroup {
     chunk_expr_linters: BTreeMap<String, Box<dyn ExprLinter<Unit = Chunk>>>,
     /// We use a binary map here so the ordering is stable.
     sentence_expr_linters: BTreeMap<String, Box<dyn ExprLinter<Unit = Sentence>>>,
-    /// Since [`ExprLinter`]s operate on a chunk-basis, we can store a
-    /// mapping of `Chunk -> Lint` and only rerun the expr linters
-    /// when a chunk changes.
-    ///
-    /// Since the expr linter results also depend on the configuration, we hash it and pass it as part
-    /// of the key.
-    chunk_expr_cache: LruCache<(u64, u64), BTreeMap<String, Vec<Lint>>>,
-    sentence_expr_cache: LruCache<(u64, u64), BTreeMap<String, Vec<Lint>>>,
-    hasher_builder: RandomState,
     clashing_linter_names: Option<Vec<String>>,
-    /// For each pattern rule, in the order of its map, the words its matches can start with (see
+    /// The words each pattern rule's matches can start with (see
     /// [`Expr::first_words`](crate::expr::Expr::first_words)), so it is tried only where one of them is. Worked out
     /// on first use, and again after the rules change.
-    rule_first_words: Option<RuleFirstWords>,
+    rule_starts: Option<RuleStarts>,
 }
 
 impl LintGroup {
@@ -403,11 +391,8 @@ impl LintGroup {
             linters: BTreeMap::new(),
             chunk_expr_linters: BTreeMap::new(),
             sentence_expr_linters: BTreeMap::new(),
-            chunk_expr_cache: LruCache::new(NonZero::new(1000).unwrap()),
-            sentence_expr_cache: LruCache::new(NonZero::new(1000).unwrap()),
-            hasher_builder: RandomState::default(),
             clashing_linter_names: None,
-            rule_first_words: None,
+            rule_starts: None,
         }
     }
 
@@ -439,7 +424,7 @@ impl LintGroup {
     /// If it returns `false`, it is because a linter with that key already existed in the group.
     ///
     /// This function is not significantly different from [`Self::add`], but allows us to take
-    /// advantage of some properties of chunk-based [`ExprLinter`]s for cache optimization.
+    /// advantage of the first words of its expression (see [`Expr::first_words`](crate::expr::Expr::first_words)).
     pub fn add_chunk_expr_linter(
         &mut self,
         name: impl AsRef<str>,
@@ -453,7 +438,7 @@ impl LintGroup {
             }
             false
         } else {
-            self.rule_first_words = None;
+            self.rule_starts = None;
             self.chunk_expr_linters
                 .insert(name.as_ref().to_string(), Box::new(linter) as _);
             true
@@ -475,7 +460,7 @@ impl LintGroup {
             }
             false
         } else {
-            self.rule_first_words = None;
+            self.rule_starts = None;
             self.sentence_expr_linters
                 .insert(name.as_ref().to_string(), Box::new(linter) as _);
             true
@@ -484,7 +469,7 @@ impl LintGroup {
 
     /// Merge the contents of another [`LintGroup`] into this one.
     pub fn merge_from(&mut self, other: LintGroup) {
-        self.rule_first_words = None;
+        self.rule_starts = None;
         self.config.merge_from(other.config);
 
         if let Some((conflicting_key, _)) = other.linters.iter().find(|(k, _)| self.contains_key(k))
@@ -678,6 +663,7 @@ impl LintGroup {
         insert_expr_rule_with_dict!(BarelyUn);
         insert_expr_rule!(BeAllowed);
         insert_expr_rule!(BehindTheScenes);
+        insert_expr_rule!(BellowBelow);
         insert_struct_rule!(BestOfAllTime);
         insert_expr_rule!(BetterOffServed);
         insert_expr_rule!(BoringWords);
@@ -983,6 +969,8 @@ impl LintGroup {
         // Uses Sentence rather than Chunk
         out.add("DissembleDisassemble", DissembleDisassemble::default());
 
+        out.add_sentence_expr_linter("IndefinitePronounHave", IndefinitePronounHave::default());
+
         // Uses Sentence rather than Chunk
         out.add(
             "MultipleFrequencyAdverbs",
@@ -1036,180 +1024,114 @@ impl LintGroup {
             }
         }
 
-        let mut insert_items_to_results =
-            |items: &BTreeMap<String, Vec<Lint>>, chunk_span: Span<char>| {
-                for (key, vec) in items.iter() {
-                    results
-                        .entry(key.to_owned())
-                        .or_default()
-                        .extend(vec.iter().cloned().map(|mut lint| {
-                            // Bring the spans back into document-space
-                            lint.span.push_by(chunk_span.start);
-                            lint
-                        }));
-                }
-            };
-
-        // The config is the same for every chunk and sentence of the document, so it is hashed once.
-        let config_hash = self.hasher_builder.hash_one(&self.config);
-
-        if self.rule_first_words.is_none() {
-            self.rule_first_words = Some(RuleFirstWords {
-                chunk: first_words_of_rules(&self.chunk_expr_linters),
-                sentence: first_words_of_rules(&self.sentence_expr_linters),
+        if self.rule_starts.is_none() {
+            self.rule_starts = Some(RuleStarts {
+                chunk: StartIndex::new(&self.chunk_expr_linters),
+                sentence: StartIndex::new(&self.sentence_expr_linters),
             });
         }
-        let rule_first_words = self.rule_first_words.as_ref().unwrap();
-        let source = document.get_source();
+        let rule_starts = self.rule_starts.as_ref().unwrap();
 
-        // Expr linters
-        for chunk in document.iter_chunks() {
-            let Some(chunk_span) = chunk.span() else {
-                continue;
-            };
-
-            let chunk_chars = document.get_span_content(&chunk_span);
-            let char_hash = self.hasher_builder.hash_one(chunk_chars);
-            let cache_key = (char_hash, config_hash);
-
-            if let Some(hit) = self.chunk_expr_cache.get(&cache_key) {
-                insert_items_to_results(hit, chunk_span);
-            } else {
-                let mut pattern_lints = BTreeMap::new();
-                let starts = WordStarts::new(chunk, source);
-
-                for ((key, linter), first_words) in self
-                    .chunk_expr_linters
-                    .iter_mut()
-                    .zip(&rule_first_words.chunk)
-                {
-                    if self.config.is_rule_enabled(key) {
-                        let mut lints = match first_words {
-                            Some(words) => {
-                                run_on_chunk_at(linter, chunk, source, &starts.of(words))
-                            }
-                            None => run_on_chunk(linter, chunk, source).collect(),
-                        };
-                        for lint in &mut lints {
-                            lint.span.pull_by(chunk_span.start);
-                        }
-
-                        // Only rules that found something are kept, so cached entries stay small.
-                        if !lints.is_empty() {
-                            pattern_lints.insert(key.clone(), lints);
-                        }
-                    }
-                }
-
-                insert_items_to_results(&pattern_lints, chunk_span);
-                self.chunk_expr_cache.put(cache_key, pattern_lints);
-            }
-        }
-
-        // Sentence Expr linters
-        for sentence in document.iter_sentences() {
-            let Some(sentence_span) = sentence.span() else {
-                continue;
-            };
-
-            let sentence_chars = document.get_span_content(&sentence_span);
-            let char_hash = self.hasher_builder.hash_one(sentence_chars);
-            let cache_key = (char_hash, config_hash);
-
-            if let Some(hit) = self.sentence_expr_cache.get(&cache_key) {
-                insert_items_to_results(hit, sentence_span);
-            } else {
-                let mut pattern_lints = BTreeMap::new();
-                let starts = WordStarts::new(sentence, source);
-
-                for ((key, linter), first_words) in self
-                    .sentence_expr_linters
-                    .iter_mut()
-                    .zip(&rule_first_words.sentence)
-                {
-                    if self.config.is_rule_enabled(key) {
-                        let mut lints = match first_words {
-                            Some(words) => {
-                                run_on_chunk_at(linter, sentence, source, &starts.of(words))
-                            }
-                            None => run_on_chunk(linter, sentence, source).collect(),
-                        };
-                        for lint in &mut lints {
-                            lint.span.pull_by(sentence_span.start);
-                        }
-
-                        // Only rules that found something are kept, so cached entries stay small.
-                        if !lints.is_empty() {
-                            pattern_lints.insert(key.clone(), lints);
-                        }
-                    }
-                }
-
-                insert_items_to_results(&pattern_lints, sentence_span);
-                self.sentence_expr_cache.put(cache_key, pattern_lints);
-            }
-        }
+        run_pattern_rules(
+            &self.chunk_expr_linters,
+            &rule_starts.chunk,
+            &self.config,
+            document,
+            &mut results,
+        );
+        run_pattern_rules(
+            &self.sentence_expr_linters,
+            &rule_starts.sentence,
+            &self.config,
+            document,
+            &mut results,
+        );
 
         results
     }
 }
 
-/// See [`LintGroup::rule_first_words`].
-struct RuleFirstWords {
-    chunk: Vec<Option<HashSet<CharString>>>,
-    sentence: Vec<Option<HashSet<CharString>>>,
-}
-
-fn first_words_of_rules<U: DocumentIterator>(
+/// Runs the enabled pattern rules on each chunk or sentence of the document and adds what they find to `results`.
+///
+/// What is found in a chunk is not kept for the next document. The tags on its words depend on the text around it, and
+/// some rules read that text themselves, so the same chunk can have other findings there.
+fn run_pattern_rules<U: DocumentIterator>(
     rules: &BTreeMap<String, Box<dyn ExprLinter<Unit = U>>>,
-) -> Vec<Option<HashSet<CharString>>> {
-    rules
-        .values()
-        .map(|rule| {
-            rule.expr()
-                .first_words()
-                .map(|words| words.into_iter().collect())
-        })
-        .collect()
-}
-
-/// Where each word of a chunk or sentence is, by [`first_word_key`].
-struct WordStarts {
-    positions: HashMap<CharString, SmallVec<[usize; 2]>>,
-}
-
-impl WordStarts {
-    fn new(tokens: &[Token], source: &[char]) -> Self {
-        let mut positions: HashMap<CharString, SmallVec<[usize; 2]>> = HashMap::new();
-        for (index, token) in tokens.iter().enumerate() {
-            if token.kind.is_word() {
-                positions
-                    .entry(first_word_key(token.get_ch(source)))
-                    .or_default()
-                    .push(index);
+    rule_starts: &StartIndex,
+    config: &FlatConfig,
+    document: &Document,
+    results: &mut BTreeMap<String, Vec<Lint>>,
+) {
+    let rules: Vec<_> = rules
+        .iter()
+        .map(|(name, linter)| (name, linter, config.is_rule_enabled(name)))
+        .collect();
+    let source = document.get_source();
+    let mut add_lints = |name: &String, lints: Vec<Lint>| {
+        if !lints.is_empty() {
+            results.entry(name.clone()).or_default().extend(lints);
+        }
+    };
+    for unit in U::iter_units(document) {
+        for (rule, starts) in rule_starts.starts_in(unit, source) {
+            let (name, linter, enabled) = rules[rule];
+            if enabled {
+                add_lints(name, run_on_chunk_at(linter, unit, source, &starts));
             }
         }
-        Self { positions }
+        for &rule in &rule_starts.anywhere {
+            let (name, linter, enabled) = rules[rule];
+            if enabled {
+                add_lints(name, run_on_chunk(linter, unit, source).collect());
+            }
+        }
+    }
+}
+
+/// See [`LintGroup::rule_starts`].
+struct RuleStarts {
+    chunk: StartIndex,
+    sentence: StartIndex,
+}
+
+/// Which pattern rules can match where. Rules are numbered in the order of their map.
+struct StartIndex {
+    /// For each word that some rule's matches can start with, by [`first_word_key`], those rules.
+    by_first_word: HashMap<CharString, Vec<usize>>,
+    /// The rules whose matches can start at any token.
+    anywhere: Vec<usize>,
+}
+
+impl StartIndex {
+    fn new<U: DocumentIterator>(rules: &BTreeMap<String, Box<dyn ExprLinter<Unit = U>>>) -> Self {
+        let mut index = Self {
+            by_first_word: HashMap::new(),
+            anywhere: Vec::new(),
+        };
+        for (rule, linter) in rules.values().enumerate() {
+            let Some(words) = linter.expr().first_words() else {
+                index.anywhere.push(rule);
+                continue;
+            };
+            for word in words {
+                index.by_first_word.entry(word).or_default().push(rule);
+            }
+        }
+        index
     }
 
-    /// Where one of `words` is, in order.
-    fn of(&self, words: &HashSet<CharString>) -> Vec<usize> {
-        let mut starts: Vec<usize> = if words.len() < self.positions.len() {
-            words
-                .iter()
-                .filter_map(|word| self.positions.get(word))
-                .flatten()
-                .copied()
-                .collect()
-        } else {
-            self.positions
-                .iter()
-                .filter(|(word, _)| words.contains(*word))
-                .flat_map(|(_, at)| at)
-                .copied()
-                .collect()
-        };
-        starts.sort_unstable();
+    /// The tokens at which each rule with first words can match, in order.
+    fn starts_in(&self, unit: &[Token], source: &[char]) -> HashMap<usize, SmallVec<[usize; 2]>> {
+        let mut starts: HashMap<usize, SmallVec<[usize; 2]>> = HashMap::new();
+        for (position, token) in unit.iter().enumerate() {
+            if !token.kind.is_word() {
+                continue;
+            }
+            let key = first_word_key(token.get_ch(source));
+            for &rule in self.by_first_word.get(&key).into_iter().flatten() {
+                starts.entry(rule).or_default().push(position);
+            }
+        }
         starts
     }
 }
@@ -1495,8 +1417,59 @@ mod tests {
 }
 
 #[cfg(test)]
+mod reuse_tests {
+    use super::LintGroup;
+    use crate::spell::FstDictionary;
+    use crate::{Dialect, Document, linting::Linter};
+
+    fn findings(group: &mut LintGroup, text: &str) -> Vec<String> {
+        group
+            .lint(&Document::new_plain_english_curated(text))
+            .into_iter()
+            .map(|lint| lint.message)
+            .collect()
+    }
+
+    fn assert_same_as_fresh_in_either_order(first: &str, second: &str) {
+        let new_group = || LintGroup::new_curated(FstDictionary::curated(), Dialect::American);
+        let expected = [first, second].map(|text| findings(&mut new_group(), text));
+        assert_ne!(
+            expected[0].is_empty(),
+            expected[1].is_empty(),
+            "The texts should differ in their findings: {expected:?}"
+        );
+        for order in [[0, 1], [1, 0]] {
+            let mut group = new_group();
+            for index in order {
+                let text = [first, second][index];
+                assert_eq!(findings(&mut group, text), expected[index], "{text}");
+            }
+        }
+    }
+
+    /// The quotes change the tag of "need", so `MissingTo` finds the mistake only without them.
+    #[test]
+    fn same_chunk_with_other_tags() {
+        assert_same_as_fresh_in_either_order(
+            "I need be able to clone receiver.",
+            "\u{201C}I need be able to clone receiver.\u{201D}",
+        );
+    }
+
+    /// `OfCourse` reads the text before its chunk: "home", but nothing in the first text.
+    #[test]
+    fn same_chunk_after_other_text() {
+        assert_same_as_fresh_in_either_order(
+            "Off course we can.",
+            "A walk home\n\nOff course we can.",
+        );
+    }
+}
+
+#[cfg(test)]
 mod first_words_tests {
     use super::*;
+    use crate::TokenStringExt;
     use crate::spell::FstDictionary;
 
     /// Checks that each rule with first words matches only where its first word is, and counts the matches.

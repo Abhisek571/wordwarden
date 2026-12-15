@@ -3,6 +3,39 @@
 Each release's section is also its release notes on GitHub. Accuracy and resource numbers are in the
 README charts; method in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
+## 1.6.5 — 2026-12-16
+
+- **Better spelling suggestions.** Suggestions now weigh how many letters a word shares with what was typed, its
+  first letter and its consonants, and badly misspelt words are matched against the whole word list
+  ("exsepilay" → "especially"). They also know which runs of letters people swap, such as "shun" for "tion". On the
+  scored halves of the benchmarks, the right word comes first more often: 45.2% → 53.6% for students' misspellings
+  (Birkbeck), 92.0% → 94.4% for Wikipedia, 74.0% → 76.6% for tweets. Typing slips do slightly worse (56.0% → 55.3%).
+- Guesses further off than half the word are no longer offered, nor is swearing for a word that only shares its
+  letters.
+- A name in mid-sentence is no longer flagged just because a rare word is one letter away ("Krall", "krill"). A
+  long name one letter from a name in the dictionary still is ("Stonehnege" → "Stonehenge").
+- "Everyone have a book." → "has", "I have writed" → "written" (the participle now comes first after "have" or
+  "was"), "bare with me" → "bear", and "the holly grail" → "holy". "doorframe" and "instinctually" are known words.
+- British, Canadian and Australian English flag "honor" again, with "honour" as the fix.
+- **Fixes never undo your typing.** In a slow rich-text editor, a fix that took a moment to show could undo what you
+  typed meanwhile, or an edit in another field. Nothing is put in once focus moves, while an input method is
+  composing, or after a field turns into a password, payment or read-only field.
+- **Fields that turn private.** A field that a page turns into a password or payment field after it was checked is
+  dropped at once, with its underlines and badge, and its text is never sent to the checker.
+- **Underlines stay inside the field.** They are no longer drawn outside a box that clips the field, below its last
+  visible line, or off by the scale or zoom of a page, and none are drawn for hidden or locked parts of an editor.
+  They go away with the badge when a panel around the field closes or the field is scrolled out of sight, and large
+  text with tight lines gets them too.
+- Screen readers hear the suggestion when the cursor moves onto a marked word.
+- Wordwarden adds nothing to a page until it checks a field there.
+- **Settings.** "Delete all data" works again from the Settings page. A full dictionary, ignore or site list now says
+  so instead of dropping an entry, and two tabs adding the last entry at once can no longer lose one. Web pages can no
+  longer read the diagnostics report.
+- The engine no longer stops on a single very long word (over 54,000 letters), or on bad data given to it, and gives
+  the same findings for a text whatever it checked before.
+- Benchmarks: the word lists are split anew so no word is tuned on in one half and scored in the other; scores of the
+  two lists from before are not comparable (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+
 ## 1.6.4 — 2026-11-21
 
 - **The card stays open in fast chats.** In a busy chat such as Twitch, the card for a word flickered open and shut

@@ -2,88 +2,19 @@
 // src/engines/edit-costs.ts. A misspelling is lined up with its correct word (one letter changed, left
 // out, added, or two neighbours swapped) and each slip is counted against how often the letter occurs in
 // correct words, so "a" for "e" comes out cheap and "z" for "a" dear.
-// Usage: node scripts/edit-costs.mjs <benchmark folder>
-// The folder holds birkbeck/missp.dat, birkbeck/wikipedia.dat and lexnorm/{train,dev}.norm (see
-// docs/BENCHMARKS.md). Only the tune halves are read, split the same way as the benchmarks, so the holdout
-// halves stay unseen.
-// Generated with: node scripts/edit-costs.mjs E:\CODING\Wordwarden\benchmarks
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Usage: node scripts/edit-costs.mjs <rank-cases.jsonl>   (see docs/BENCHMARKS.md for how to make that file)
+import { writeFileSync } from 'node:fs';
+import { readRankCases, tunePairs } from './rank-cases.mjs';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 // Weights are 10 × log2(rate / typical rate), clipped so one rare slip cannot outweigh everything else.
 const WEIGHT_LIMIT = 30;
 const SMOOTHING = 0.5;
 
-const [benchmarkDir] = process.argv.slice(2);
-if (benchmarkDir === undefined) {
-  console.error('Usage: node scripts/edit-costs.mjs <benchmark folder>');
+const [casesPath] = process.argv.slice(2);
+if (casesPath === undefined) {
+  console.error('Usage: node scripts/edit-costs.mjs <rank-cases.jsonl>');
   process.exit(1);
-}
-
-// The same stable split as tests/benchmark-evaluation.test.ts (`splitFor`): even hashes are tune.
-function isTune(key) {
-  let hash = 2166136261;
-  for (const character of key) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
-  return (hash >>> 0) % 2 === 0;
-}
-
-function letterDistance(left, right) {
-  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (let row = 1; row <= left.length; row += 1) {
-    const current = [row];
-    for (let column = 1; column <= right.length; column += 1) {
-      current[column] = Math.min(
-        current[column - 1] + 1,
-        previous[column] + 1,
-        previous[column - 1] + (left[row - 1] === right[column - 1] ? 0 : 1),
-      );
-    }
-    previous = current;
-  }
-  return previous[right.length];
-}
-
-/**
- * Mitton's lists: "$target" lines, each followed by its misspellings; tune half only. As in the benchmark, a
- * misspelling goes to the half of its right word (the first alphabetically when it has several).
- */
-function readMisspellingList(path) {
-  const pairs = [];
-  const seen = new Set();
-  const firstTarget = new Map();
-  let target = null;
-  for (const rawLine of readFileSync(path, 'utf8').split(/\r?\n/u)) {
-    const line = rawLine.trim();
-    if (line.length === 0) continue;
-    if (line.startsWith('$')) {
-      target = line.slice(1);
-      continue;
-    }
-    if (target === null || line.includes('_') || target.includes('_')) continue;
-    if (!/^[\p{L}'-]+$/u.test(line) || !/^[\p{L}'-]+$/u.test(target)) continue;
-    if (line.toLocaleLowerCase('en') === target.toLocaleLowerCase('en')) continue;
-    const key = `${line}\u0000${target}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    pairs.push([line, target]);
-    const lowered = target.toLocaleLowerCase('en');
-    const first = firstTarget.get(line);
-    if (first === undefined || lowered < first) firstTarget.set(line, lowered);
-  }
-  return pairs.filter(([line]) => isTune(firstTarget.get(line)));
-}
-
-/** LexNorm tweets: "raw<TAB>normalised" per token; only one-word fixes within two letters, as scored. */
-function readLexnorm(path) {
-  const pairs = [];
-  for (const line of readFileSync(path, 'utf8').split(/\r?\n/u)) {
-    const [raw = '', normalised = ''] = line.split('\t');
-    const word = /^[a-z']{3,}$/u;
-    if (raw === normalised || raw.startsWith('nigg') || !word.test(raw) || !word.test(normalised)) continue;
-    if (letterDistance(raw, normalised) <= 2) pairs.push([raw, normalised]);
-  }
-  return pairs;
 }
 
 /**
@@ -138,21 +69,7 @@ function alignment(wrong, right) {
   return steps;
 }
 
-const files = [
-  ['birkbeck/missp.dat', readMisspellingList],
-  ['birkbeck/wikipedia.dat', readMisspellingList],
-  ['lexnorm/train.norm', readLexnorm],
-  ['lexnorm/dev.norm', readLexnorm],
-];
-const pairs = [];
-for (const [file, read] of files) {
-  const path = join(benchmarkDir, file);
-  if (!existsSync(path)) {
-    console.error(`missing ${path}`);
-    process.exit(1);
-  }
-  pairs.push(...read(path));
-}
+const pairs = tunePairs(readRankCases(casesPath));
 
 const letterCounts = new Map([...LETTERS].map((letter) => [letter, 0]));
 const substitutions = new Map([...LETTERS].map((letter) => [letter, new Map([...LETTERS].map((other) => [other, 0]))]));
@@ -204,8 +121,8 @@ const insertionTable = [...LETTERS].map((letter) => weight(
 
 const rows = (table) => table.map((row) => `  [${row.join(', ')}],`).join('\n');
 const list = (table) => `[${table.join(', ')}]`;
-const output = `// Generated by scripts/edit-costs.mjs from the tune halves of the Birkbeck, Wikipedia and LexNorm
-// misspelling lists (${used.toLocaleString('en')} misspellings); do not edit by hand.
+const output = `// Generated by scripts/edit-costs.mjs from the tune halves of the spelling benchmarks
+// (${used.toLocaleString('en')} misspellings); do not edit by hand.
 // Each weight is 10 × log2 of how likely the slip is compared with a typical slip of its kind, from -${WEIGHT_LIMIT}
 // (rare) to ${WEIGHT_LIMIT} (common). Letters are indexed a–z.
 

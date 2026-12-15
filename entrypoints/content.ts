@@ -18,6 +18,7 @@ import { createTypingMeter, typedCharacterCount } from '#/core/typing-stats';
 import {
   closestSupportedEditor, editorFromEvent, rememberPasswordField, scrollCanMove, type SupportedEditor,
 } from '#/editors/editor-detection';
+import { visibleArea } from '#/editors/page-geometry';
 import { updateSettings } from '#/ui/settings-update';
 import { createTypeCheckOverlay, type TypeCheckOverlay } from '#/ui/overlay';
 
@@ -191,6 +192,7 @@ export async function startTypeCheck(context: Readonly<{
             overlay.clear();
             return;
           }
+          if (!isStillOpen(activeAdapter)) return;
           const currentText = activeAdapter.capture(revision).text;
           if (!issueMatchesText(issue, currentText)) {
             overlay.clear();
@@ -214,9 +216,12 @@ export async function startTypeCheck(context: Readonly<{
               scheduleAnalysis(adapter);
               return;
             }
-            revision = result.revision;
+            // Never back to an earlier number: the writer may have typed meanwhile, and a check of that text would then
+            // count as a check of the next one.
+            revision = Math.max(revision, result.revision);
             scheduleAnalysis(adapter);
-            currentIssues = remainingIssues;
+            const textNow = adapter.capture(revision).text;
+            currentIssues = remainingIssues.filter((remaining) => issueMatchesText(remaining, textNow));
             overlay.renderIssues(adapter, currentIssues);
           }, (error: unknown) => {
             applying = false;
@@ -245,7 +250,7 @@ export async function startTypeCheck(context: Readonly<{
             });
         },
         addWord: (issue: WritingIssue): void => {
-          if (activeAdapter === null) return;
+          if (activeAdapter === null || !isStillOpen(activeAdapter)) return;
           const snapshot = activeAdapter.capture(revision);
           const word = snapshot.text.slice(issue.range.start, issue.range.end).trim();
           if (word.length === 0) return;
@@ -271,8 +276,21 @@ export async function startTypeCheck(context: Readonly<{
     overlay.setApplyShortcut(shortcutLabel(settings.applyShortcut));
     overlay.setFixEffect(settings.fixEffect);
 
-    function visibleIssues(issues: readonly WritingIssue[]): readonly WritingIssue[] {
-      return Object.freeze(issues.filter((issue) => (
+    // Whether the field may still be read and written. A page can turn it into a password or payment field, or lock it,
+    // between a check being asked for and its turn; everything about it is then dropped.
+    function isStillOpen(adapter: EditorAdapter): boolean {
+      if (closestSupportedEditor(adapter.element) === adapter.element) return true;
+      if (adapter.element instanceof HTMLInputElement && adapter.element.type === 'password') {
+        rememberPasswordField(adapter.element);
+      }
+      if (activeAdapter?.element === adapter.element) forgetField();
+      return false;
+    }
+
+    function visibleIssues(adapter: EditorAdapter, issues: readonly WritingIssue[]): readonly WritingIssue[] {
+      const editable = adapter.areEditable(issues.map((issue) => issue.range));
+      return Object.freeze(issues.filter((issue, index) => (
+        editable[index] === true &&
         !ignoredIssueHashes.has(issue.issueHash) &&
         !(settings.ignoreCapitals && issue.category === 'spelling' && isCapitalsWord(issue.originalText))
       )));
@@ -371,25 +389,26 @@ export async function startTypeCheck(context: Readonly<{
           revision !== sourceRevision ||
           writingConfigurationRevision !== sourceConfigurationRevision ||
           activeAdapter?.id !== adapter.id;
-        if (isStale()) return;
+        if (isStale() || !isStillOpen(adapter)) return;
+        // Also when empty: a page that then fills the field in has changed it.
+        lastCheckedText = snapshot.text;
         if (snapshot.text.trim().length === 0) {
           currentIssues = Object.freeze([]);
           overlay.clear();
-          overlay.showBadge(adapter.element.getBoundingClientRect(), 'clear', 0);
+          overlay.showBadge(visibleArea(adapter.element), 'clear', 0);
           return;
         }
-        lastCheckedText = snapshot.text;
         try {
           const started = performance.now();
           const issues = await lintText(snapshot.text);
           lastCheckMs = Math.round(performance.now() - started);
-          if (isStale()) return;
-          currentIssues = visibleIssues(issues);
+          if (isStale() || !isStillOpen(adapter)) return;
+          currentIssues = visibleIssues(adapter, issues);
           overlay.renderIssues(adapter, currentIssues);
           if (typedFrom !== null && settings.typingStats) countTypedMistakes(adapter, currentIssues, typedFrom);
           typedFrom = null;
           overlay.showBadge(
-            adapter.element.getBoundingClientRect(),
+            visibleArea(adapter.element),
             currentIssues.length === 0 ? 'clear' : 'issues',
             currentIssues.length,
           );
@@ -406,9 +425,11 @@ export async function startTypeCheck(context: Readonly<{
       if (invalidated || !isAvailable()) return;
       effects.cancel();
       currentIssues = Object.freeze([]);
-      overlay.showBadge(adapter.element.getBoundingClientRect(), 'checking', 0);
+      overlay.showBadge(visibleArea(adapter.element), 'checking', 0);
       // The text is read once typing pauses, not on every key: in a rich editor reading it walks the whole field.
-      effects.schedule(LINT_DEBOUNCE_MS, () => void analyze(adapter, adapter.capture(revision)));
+      effects.schedule(LINT_DEBOUNCE_MS, () => {
+        if (isStillOpen(adapter)) void analyze(adapter, adapter.capture(revision));
+      });
     }
 
     function activate(event: Event): void {
@@ -442,14 +463,15 @@ export async function startTypeCheck(context: Readonly<{
           teardown();
           return;
         }
-        const element = activeAdapter?.element;
-        if (element === undefined) return;
+        if (activeAdapter === null || !isStillOpen(activeAdapter)) return;
+        const { element } = activeAdapter;
         if (!element.isConnected || element.getClientRects().length === 0) {
           forgetField();
           return;
         }
-        const box = element.getBoundingClientRect();
-        const key = `${box.left},${box.top},${box.width},${box.height}`;
+        // The part that shows as well: a panel closing around the field leaves the field's own box as it was.
+        const key = [element.getBoundingClientRect(), visibleArea(element)]
+          .map((box) => `${box.left},${box.top},${box.width},${box.height}`).join(';');
         if (key !== fieldBox) {
           fieldBox = key;
           reposition();
@@ -486,7 +508,7 @@ export async function startTypeCheck(context: Readonly<{
         mutationTimer = window.setTimeout(() => {
           mutationTimer = null;
           const adapter = activeAdapter;
-          if (adapter === null || adapter.element !== editor || applying || invalidated) return;
+          if (adapter === null || adapter.element !== editor || applying || invalidated || !isStillOpen(adapter)) return;
           // Typing already starts a check.
           if (performance.now() - lastInputAt < LINT_DEBOUNCE_MS * 2) return;
           const text = adapter.capture(revision).text;
@@ -502,7 +524,10 @@ export async function startTypeCheck(context: Readonly<{
     function onInput(event: Event): void {
       if (!isAvailable()) return;
       const editor = editorFromEvent(event);
-      if (editor === null) return;
+      if (editor === null) {
+        if (activeAdapter !== null) isStillOpen(activeAdapter);
+        return;
+      }
       lastInputAt = performance.now();
       if (activeAdapter?.element !== editor) {
         activeAdapter = createEditorAdapter(editor);
@@ -544,7 +569,8 @@ export async function startTypeCheck(context: Readonly<{
     }
 
     function onKeyDown(event: KeyboardEvent): void {
-      if (!isAvailable()) return;
+      // While an input method is open, its keys choose characters.
+      if (!isAvailable() || event.isComposing) return;
       if (event.key === 'Escape') {
         const issueClosed = overlay.closeIssuePopover();
         if (issueClosed) event.preventDefault();
@@ -593,7 +619,7 @@ export async function startTypeCheck(context: Readonly<{
         repositionFrame = null;
         if (activeAdapter !== null && !invalidated) {
           overlay.renderIssues(activeAdapter, currentIssues);
-          overlay.moveBadge(activeAdapter.element.getBoundingClientRect());
+          overlay.moveBadge(visibleArea(activeAdapter.element));
         }
       });
     }

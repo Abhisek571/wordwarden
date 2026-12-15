@@ -101,10 +101,13 @@ const hostState = `() => {
 async function checkTab(label, text) {
   const { context } = await send('browsingContext.create', { type: 'tab' });
   await send('browsingContext.navigate', { context, url: 'http://127.0.0.1:4173/', wait: 'complete' });
-  // The content script arrives after the page has loaded; focusing before it listens does nothing.
-  await waitFor(context, `${label}: the extension`, async () => (await evaluate(context, `() => document.getElementById('typecheck-root') !== null`)) === true);
-  await evaluate(context, `(text) => { const box = document.getElementById('editor'); box.value = text; box.blur(); box.focus(); box.dispatchEvent(new Event('input', { bubbles: true })); }`, text);
+  // The content script arrives after the page has loaded, and focusing before it listens does nothing. It adds its
+  // element to the page only once it checks a field, so the text is typed again until it does.
   const started = Date.now();
+  await waitFor(context, `${label}: the extension`, async () => {
+    await evaluate(context, `(text) => { const box = document.getElementById('editor'); box.value = text; box.blur(); box.focus(); box.dispatchEvent(new Event('input', { bubbles: true })); }`, text);
+    return (await evaluate(context, `() => document.getElementById('typecheck-root') !== null`)) === true;
+  });
   await waitFor(context, `${label}: underlines`, async () => (await evaluate(context, hostState)).startsWith('issues:'));
   const state = await evaluate(context, hostState);
   const issues = Number(state.split(':')[1]);

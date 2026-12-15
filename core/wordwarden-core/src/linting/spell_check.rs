@@ -225,6 +225,14 @@ mod tests {
     // Dialect tests
 
     #[test]
+    fn knows_doorframe_and_instinctually() {
+        assert_no_lints(
+            "He instinctually held the doorframe between the two doorframes.",
+            test_linter(),
+        );
+    }
+
+    #[test]
     fn harper_automattic_capitalized() {
         assert_lint_count("So should harper and automattic.", test_linter(), 2);
     }

@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const [reportPath, outArg] = process.argv.slice(2);
 if (reportPath === undefined) throw new TypeError('Expected the path of a benchmark report.');
 const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+if (report.scoring?.partial) throw new Error(`${reportPath} is from a run with datasets missing; it is not charted.`);
 const other = report.languagetool;
 // Harper on its own, as the harper.js package ships it.
 const harper = report.harper;

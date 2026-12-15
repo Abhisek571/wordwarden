@@ -5,7 +5,8 @@ export class Checker {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Adds words to the dictionary, as words of this checker's dialect.
+     * Adds words to the dictionary, as words of this checker's dialect. Anything but an array of strings is refused,
+     * and then no word is added.
      */
     add_words(words: string[]): void;
     /**
@@ -18,7 +19,7 @@ export class Checker {
     constructor(dialect: Dialect);
     /**
      * Replaces the rule settings with an object such as `{ OxfordComma: false }`. Rules it does not name keep
-     * their built-in setting.
+     * their built-in setting. Settings other than true and false are refused, and then nothing changes.
      */
     set_rules(rules: any): void;
 }
@@ -41,7 +42,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_checker_free: (a: number, b: number) => void;
-    readonly checker_add_words: (a: number, b: number, c: number) => void;
+    readonly checker_add_words: (a: number, b: any) => [number, number];
     readonly checker_check: (a: number, b: number, c: number) => [number, number, number];
     readonly checker_new: (a: number) => number;
     readonly checker_set_rules: (a: number, b: any) => [number, number];

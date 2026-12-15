@@ -12,13 +12,15 @@ export class Checker {
         wasm.__wbg_checker_free(ptr, 0);
     }
     /**
-     * Adds words to the dictionary, as words of this checker's dialect.
+     * Adds words to the dictionary, as words of this checker's dialect. Anything but an array of strings is refused,
+     * and then no word is added.
      * @param {string[]} words
      */
     add_words(words) {
-        const ptr0 = passArrayJsValueToWasm0(words, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.checker_add_words(this.__wbg_ptr, ptr0, len0);
+        const ret = wasm.checker_add_words(this.__wbg_ptr, words);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
     }
     /**
      * Checks plain text. The findings are ordered by rule name, then as the rule found them.
@@ -46,7 +48,7 @@ export class Checker {
     }
     /**
      * Replaces the rule settings with an object such as `{ OxfordComma: false }`. Rules it does not name keep
-     * their built-in setting.
+     * their built-in setting. Settings other than true and false are refused, and then nothing changes.
      * @param {any} rules
      */
     set_rules(rules) {
@@ -79,13 +81,6 @@ function __wbg_get_imports() {
         __wbg_Error_408e67f47ca7b58b: function(arg0, arg1) {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return ret;
-        },
-        __wbg_String_8564e559799eccda: function(arg0, arg1) {
-            const ret = String(arg1);
-            const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            const len1 = WASM_VECTOR_LEN;
-            getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
-            getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
         },
         __wbg___wbindgen_boolean_get_c9c83ebd41b34df3: function(arg0) {
             const v = arg0;
@@ -182,6 +177,14 @@ function __wbg_get_imports() {
                 result = false;
             }
             const ret = result;
+            return ret;
+        },
+        __wbg_isArray_291e8fbbc73f8b2e: function(arg0) {
+            const ret = Array.isArray(arg0);
+            return ret;
+        },
+        __wbg_isArray_6339f732981044bf: function(arg0) {
+            const ret = Array.isArray(arg0);
             return ret;
         },
         __wbg_iterator_5cebbb86e33c6dd6: function() {
@@ -382,16 +385,6 @@ function handleError(f, args) {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
-}
-
-function passArrayJsValueToWasm0(array, malloc) {
-    const ptr = malloc(array.length * 4, 4) >>> 0;
-    for (let i = 0; i < array.length; i++) {
-        const add = addToExternrefTable0(array[i]);
-        getDataViewMemory0().setUint32(ptr + 4 * i, add, true);
-    }
-    WASM_VECTOR_LEN = array.length;
-    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

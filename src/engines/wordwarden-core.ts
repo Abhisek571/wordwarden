@@ -150,6 +150,10 @@ const SUPERSEDING_RULES = new Set(['LoseNotLoose']);
 // "non-stop" → "nonstop", "petrol" → "gas", or guesses like "most urban" → "urbanest").
 const MUTED_CORE_RULES: Readonly<Record<string, boolean>> = Object.freeze({
   AvoidAndAlso: false,
+  // Taken from Harper with others, but "bellow" is a verb too ("heard him bellow the order") and it flagged most uses,
+  // and "responsible about" is good English.
+  BellowBelow: false,
+  ResponsibleFor: false,
   CompoundNouns: false,
   // Its fixes used to be lost with the other insertions; once kept, most were a comma after "Therefore" in correct text.
   // Wordwarden's own IntroductoryComma rule covers the cases that matter.
@@ -204,9 +208,18 @@ function isSentenceCaseOnlyChange(issue: WritingIssue, text: string): boolean {
 }
 
 // An unknown word with a capital in mid-sentence ("Jeju", "Smallerden") is almost always a name. It is flagged only
-// when it is a slip away from a known word: at most two edits, starting with the same letter or one next to it on
-// the keyboard ("Wensday", "Amercia", "Wuropean").
-function isLikelyName(issue: WritingIssue, text: string): boolean {
+// when it is a slip away from a common word: at most two edits, starting with the same letter or one next to it on
+// the keyboard, to a word used in news text or one of the writer's own ("Wensday", "Amercia", "Wuropean"). A rare word
+// that close is no reason to doubt a name: "Krall" is not a slip for "krill". A long word is hardly ever that close to
+// a name in the dictionary by chance, so there the name need not be common: "Stonehnege", "Liechtenstien".
+const LONG_NAME_LENGTH = 8;
+
+function isLikelyName(
+  issue: WritingIssue,
+  text: string,
+  isCommonWord: (word: string) => boolean,
+  isKnownWord: (word: string) => boolean,
+): boolean {
   if (issue.category !== 'spelling' || !/^\p{Lu}\p{Ll}+$/u.test(issue.originalText)) return false;
   if (/(?:^\s*|[.!?…]["'”’)\]]*\s+|\n\s*)$/u.test(text.slice(0, issue.range.start))) return false;
   const [best] = issue.replacements;
@@ -215,7 +228,8 @@ function isLikelyName(issue: WritingIssue, text: string): boolean {
   const suggestion = best.toLocaleLowerCase('en');
   const first = word[0] ?? '';
   const suggestedFirst = suggestion[0] ?? '';
-  return (suggestedFirst !== first && !areNeighbourKeys(suggestedFirst, first)) || editDistance(word, suggestion) > 2;
+  return (suggestedFirst !== first && !areNeighbourKeys(suggestedFirst, first)) || editDistance(word, suggestion) > 2 ||
+    !(isCommonWord(suggestion) || (word.length >= LONG_NAME_LENGTH && isKnownWord(best) && !isKnownWord(suggestion)));
 }
 
 // Where a sentence starts: the start of the text or a line, or after a full stop and space, with an opening quote or
@@ -343,9 +357,10 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
   // The core run the checker was made in.
   let checkerRun = coreRun;
   let spellingRanker: SpellingRanker | null = null;
+  // The writer's own words and the bundled vocabulary, lower-cased.
+  let ownWords = new Set<string>();
   // Most recently used last.
   const sectionCache = new Map<string, readonly WritingIssue[]>();
-  let cacheLimit = SECTION_CACHE_SIZE;
   // Changes whenever the words or the engine change, so findings from before are not cached after.
   let generation = 0;
 
@@ -414,6 +429,7 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
       restartCore();
       throw error;
     }
+    ownWords = new Set(recognitionVocabulary.map((word) => word.toLocaleLowerCase('en')));
     checker = nextChecker;
     checkerRun = nextRun;
     spellingRanker = nextRanker;
@@ -426,6 +442,7 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
     if (added.length === 0) return;
     forgetFindings();
     ready.spellingRanker.addWords(added);
+    for (const word of added) ownWords.add(word.toLocaleLowerCase('en'));
     guarded(() => ready.checker.add_words([...added]));
   }
 
@@ -448,11 +465,15 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
       const issue = normalizeFinding(finding, section, activeSpellingRanker);
       return issue === null ? [] : [issue];
     }));
-    if (startedGeneration === generation) {
-      sectionCache.set(key, issues);
-      if (sectionCache.size > cacheLimit) sectionCache.delete(sectionCache.keys().next().value ?? key);
-    }
+    if (startedGeneration === generation) sectionCache.set(key, issues);
     return issues;
+  }
+
+  function dropOldestFindings(limit: number): void {
+    for (const key of sectionCache.keys()) {
+      if (sectionCache.size <= limit) return;
+      sectionCache.delete(key);
+    }
   }
 
   // Text pasted from macOS often writes "é" as "e" and a combining accent, which the core splits into two words. It is
@@ -467,7 +488,6 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
   async function lintComposed(text: string, options: LintOptions): Promise<readonly WritingIssue[]> {
     const { checker: activeChecker, spellingRanker: activeSpellingRanker } = readyChecker();
     const sections = createAnalysisSections(text);
-    cacheLimit = Math.max(SECTION_CACHE_SIZE, sections.length * 2);
     const coreIssues = sections.flatMap((section) => (
       sectionIssues(activeChecker, activeSpellingRanker, section).flatMap((localIssue) => {
         const range = rebaseSectionRange(section, localIssue.range);
@@ -475,6 +495,7 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
         return [Object.freeze({ ...localIssue, range, originalText: text.slice(range.start, range.end) })];
       })
     ));
+    dropOldestFindings(Math.max(SECTION_CACHE_SIZE, sections.length * 2));
     const supportedIssues = coreIssues.filter((issue) => (
       (issue.category !== 'punctuation' || issue.replacements.length > 0) &&
       (issue.category !== 'spelling' || !isPopularVocabularyWord(issue.originalText)) &&
@@ -482,7 +503,11 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
       // "larrikin"); those are not mistakes for this writer.
       (issue.ruleId !== 'SpellCheck' || !activeSpellingRanker.accepts(issue.originalText)) &&
       !isSentenceCaseOnlyChange(issue, text) &&
-      !isLikelyName(issue, text)
+      !isLikelyName(
+        issue, text,
+        (word) => ownWords.has(word) || activeSpellingRanker.wordPairs.wordCount(word) > 0,
+        activeSpellingRanker.accepts,
+      )
     )).filter((issue, _index, issues) => (
       // MassNouns flags correct text too, but on a plural that is not a word at all ("advices", "informations") its fix
       // is the right one; there it takes the spelling guess's place.

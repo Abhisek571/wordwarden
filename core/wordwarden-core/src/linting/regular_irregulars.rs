@@ -44,7 +44,12 @@ impl<D: Dictionary> ExprLinter for RegularIrregulars<D> {
         self.exp.as_ref()
     }
 
-    fn match_to_lint(&self, toks: &[Token], src: &[char]) -> Option<Lint> {
+    fn match_to_lint_with_context(
+        &self,
+        toks: &[Token],
+        src: &[char],
+        context: Option<(&[Token], &[Token])>,
+    ) -> Option<Lint> {
         if toks.len() != 1 {
             return None;
         }
@@ -57,7 +62,9 @@ impl<D: Dictionary> ExprLinter for RegularIrregulars<D> {
         let mut suggs: Vec<String> = Vec::new();
 
         handle_plural_nouns(&self.dict, &mut suggs, chars);
-        handle_past_verbs(&self.dict, &mut suggs, chars);
+        let wants_participle =
+            context.is_some_and(|(before, _)| follows_perfect_or_passive_auxiliary(before, src));
+        handle_past_verbs(&self.dict, &mut suggs, chars, wants_participle);
         handle_adjectives(&mut suggs, chars);
 
         let suggestions: Vec<_> = suggs
@@ -85,6 +92,44 @@ impl<D: Dictionary> ExprLinter for RegularIrregulars<D> {
             priority: 62, // higher priority (lower number) than `SpellCheck` (which is 63)
         })
     }
+}
+
+/// Verbs that a past participle follows: "have written" (perfect), "was written" and "got written" (passive).
+const PARTICIPLE_AUXILIARIES: &[&str] = &[
+    "have", "has", "had", "having", "am", "is", "are", "was", "were", "be", "been", "being", "get",
+    "gets", "got", "gotten", "getting",
+];
+/// Endings of their short forms: "I've", "she's", "I'd", "they're", "I'm".
+const PARTICIPLE_AUXILIARY_ENDINGS: &[&[char]] = &[
+    &['\'', 'v', 'e'],
+    &['\'', 's'],
+    &['\'', 'd'],
+    &['\'', 'r', 'e'],
+    &['\'', 'm'],
+];
+/// Words that can stand between the auxiliary and the participle, as can words in "-ly". Adverbs of place are left
+/// out, since they end the phrase: "The man who was here wrote it."
+const WORDS_BEFORE_PARTICIPLE: &[&str] = &[
+    "not", "never", "ever", "always", "often", "already", "just", "also", "only", "even", "still",
+    "now", "then", "since", "yet", "once", "all", "both", "well",
+];
+
+/// Whether the words before a verb call for its past participle.
+fn follows_perfect_or_passive_auxiliary(before: &[Token], src: &[char]) -> bool {
+    before
+        .iter()
+        .rev()
+        .filter(|tok| !tok.kind.is_whitespace())
+        .map(|tok| tok.get_ch(src).normalized())
+        .find(|word| {
+            !word.eq_any_ignore_ascii_case_str(WORDS_BEFORE_PARTICIPLE)
+                && !word.ends_with_ignore_ascii_case_str("ly")
+        })
+        .is_some_and(|word| {
+            let positive = word.strip_suffix(&['n', '\'', 't']).unwrap_or(&word);
+            positive.eq_any_ignore_ascii_case_str(PARTICIPLE_AUXILIARIES)
+                || word.ends_with_any_ignore_ascii_case_chars(PARTICIPLE_AUXILIARY_ENDINGS)
+        })
 }
 
 /// Adds `form` to `suggs` unless it is there already.
@@ -216,7 +261,12 @@ fn handle_plural_nouns(dict: &dyn Dictionary, suggs: &mut Vec<String>, chars: &[
     }
 }
 
-fn handle_past_verbs(dict: &dyn Dictionary, suggs: &mut Vec<String>, chars: &[char]) {
+fn handle_past_verbs(
+    dict: &dyn Dictionary,
+    suggs: &mut Vec<String>,
+    chars: &[char],
+    participle_first: bool,
+) {
     let mut vp_candidates = vec![];
 
     if chars.ends_with_ignore_ascii_case_chars(&['e', 'd']) {
@@ -239,10 +289,11 @@ fn handle_past_verbs(dict: &dyn Dictionary, suggs: &mut Vec<String>, chars: &[ch
         let lem_str = lem.iter().collect::<String>();
 
         // Irregular verbs
-        // The simple past first, then the past participle.
         if let Some((pt, pp)) = IrregularVerbs::curated().get_pasts_for_lemma(&lem_str) {
-            add_once(suggs, pt.to_string());
-            add_once(suggs, pp.to_string());
+            let forms = if participle_first { [pp, pt] } else { [pt, pp] };
+            for form in forms {
+                add_once(suggs, form.to_string());
+            }
         }
     });
 }
@@ -305,15 +356,14 @@ mod tests {
             );
         }
 
-        #[test]
-        fn simple_past_comes_before_participle() {
+        /// Asserts that the only finding in `text` offers these fixes, in this order.
+        fn assert_fixes_in_order(text: &str, expected: [&str; 2]) {
             use crate::Document;
             use crate::linting::{Linter, Suggestion};
 
             let mut linter = RegularIrregulars::new(FstDictionary::curated());
-            let lints = linter.lint(&Document::new_plain_english_curated(
-                "He last choosed to learn.",
-            ));
+            let lints = linter.lint(&Document::new_plain_english_curated(text));
+            assert_eq!(lints.len(), 1, "{text}");
             let replacements: Vec<String> = lints[0]
                 .suggestions
                 .iter()
@@ -322,7 +372,44 @@ mod tests {
                     _ => String::new(),
                 })
                 .collect();
-            assert_eq!(replacements, ["chose", "chosen"]);
+            assert_eq!(replacements, expected, "{text}");
+        }
+
+        #[test]
+        fn simple_past_comes_before_participle() {
+            for (text, expected) in [
+                ("He last choosed to learn.", ["chose", "chosen"]),
+                ("She writed many lines.", ["wrote", "written"]),
+                ("I writed it and have left", ["wrote", "written"]),
+                ("He was late and runned home", ["ran", "run"]),
+                ("The man who was here writed it.", ["wrote", "written"]),
+                ("All that I have, I writed myself.", ["wrote", "written"]),
+                ("I never writed it.", ["wrote", "written"]),
+                ("Writed by him.", ["Wrote", "Written"]),
+            ] {
+                assert_fixes_in_order(text, expected);
+            }
+        }
+
+        #[test]
+        fn participle_comes_first_after_perfect_or_passive_auxiliary() {
+            for text in [
+                "I have writed the code.",
+                "It was writed by him.",
+                "She HAS writed the code.",
+                "I've writed the code.",
+                "He\u{2019}s writed the code.",
+                "I'd already writed the code.",
+                "It has been writed by him.",
+                "It is being writed now.",
+                "It got writed in a day.",
+                "It was not writed by him.",
+                "I haven't ever writed code.",
+                "I haven\u{2019}t writed code.",
+                "It was quickly writed by him.",
+            ] {
+                assert_fixes_in_order(text, ["written", "wrote"]);
+            }
         }
 
         #[test]

@@ -9571,6 +9571,7 @@ Suggest:
   - Replace with: “debounce”
   - Replace with: “decease”
   - Replace with: “decencies”
+  - Replace with: “decenter”
   - Replace with: “defaced”
   - Replace with: “defacer”
   - Replace with: “defaces”
@@ -9579,7 +9580,6 @@ Suggest:
   - Replace with: “defanged”
   - Replace with: “defangs”
   - Replace with: “defeated”
-  - Replace with: “defeater”
 
 
 
@@ -12638,7 +12638,6 @@ Suggest:
   - Replace with: “Ur”
   - Replace with: “e”
   - Replace with: “er”
-  - Replace with: “RI”
   - Replace with: “gr”
   - Replace with: “jr”
   - Replace with: “qr”
@@ -12671,6 +12670,7 @@ Suggest:
   - Replace with: “x”
   - Replace with: “y”
   - Replace with: “z”
+  - Replace with: “AA”
 
 
 
@@ -12694,7 +12694,6 @@ Suggest:
   - Replace with: “Ur”
   - Replace with: “e”
   - Replace with: “er”
-  - Replace with: “RI”
   - Replace with: “gr”
   - Replace with: “jr”
   - Replace with: “qr”
@@ -12727,6 +12726,7 @@ Suggest:
   - Replace with: “x”
   - Replace with: “y”
   - Replace with: “z”
+  - Replace with: “AA”
 
 
 
@@ -12815,7 +12815,6 @@ Suggest:
   - Replace with: “Ur”
   - Replace with: “e”
   - Replace with: “er”
-  - Replace with: “RI”
   - Replace with: “gr”
   - Replace with: “jr”
   - Replace with: “qr”
@@ -12848,6 +12847,7 @@ Suggest:
   - Replace with: “x”
   - Replace with: “y”
   - Replace with: “z”
+  - Replace with: “AA”
 
 
 

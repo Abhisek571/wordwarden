@@ -1,4 +1,7 @@
-import { isApplyShortcut, isColorVision, isCustomUnderlines, isDialect, isFixEffect, isTypeCheckSettings, type TypeCheckSettings } from './settings';
+import {
+  MAX_SETTINGS_LIST_LENGTH, isApplyShortcut, isColorVision, isCustomUnderlines, isDialect, isFixEffect,
+  isTypeCheckSettings, type TypeCheckSettings,
+} from './settings';
 import { isDiagnostics, isSafeHostname, type Diagnostics } from './diagnostics';
 import { isTypingStatsDelta, type TypingStatsDelta } from './typing-stats';
 import type { WritingIssue } from './types';
@@ -36,7 +39,7 @@ const SETTINGS_CONFLICT_BASE_FIELDS = new Set<keyof SettingsConflictBase>([
 ]);
 
 function isStringArray(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.length <= 10_000 && value.every((item) => typeof item === 'string');
+  return Array.isArray(value) && value.length <= MAX_SETTINGS_LIST_LENGTH && value.every((item) => typeof item === 'string');
 }
 
 export function isSettingsPatch(value: unknown): value is SettingsPatch {

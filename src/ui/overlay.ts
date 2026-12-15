@@ -1,5 +1,6 @@
 import { issueMatchesText } from '#/core/issue-ranges';
 import { UNDERLINE_KINDS, type ColorVision, type CustomUnderlines, type FixEffect } from '#/core/settings';
+import { pageZoom, visibleArea } from '#/editors/page-geometry';
 import type { EditorAdapter, IssueCategory, TextRange, WritingIssue } from '#/core/types';
 
 export type OverlayActions = Readonly<{
@@ -37,6 +38,7 @@ const OVERLAY_STYLES = `
     --face: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; }
   * { box-sizing: border-box; }
   ::selection { background: rgb(30 99 201 / .22); }
+  .announcer { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483646; }
   /* Underlines let the mouse through, so the word can still be clicked into and selected. */
   .mark { appearance: none; position: fixed; border: 0; background: transparent; overflow: visible;
@@ -109,6 +111,8 @@ const OVERLAY_STYLES = `
     padding: 0; display: grid; place-items: center; pointer-events: auto; cursor: pointer;
     background: var(--paper); color: var(--spelling); box-shadow: 0 1px 4px rgb(17 22 33 / .22);
     font: 750 11px/1 var(--face); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  /* "display" above would otherwise show it even when hidden. */
+  .badge[hidden] { display: none; }
   /* Double postmark ring: solid inner ring, ticked outer ring. */
   .badge::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; border: 1.5px solid currentColor; }
   .badge::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid currentColor; opacity: .5; }
@@ -191,6 +195,11 @@ const POPOVER_GAP = 7;
 const VIEWPORT_MARGIN = 12;
 const GRAMMAR_MARK_INLINE_PADDING = 4;
 const GRAMMAR_MARK_BLOCK_PADDING = 4;
+// How far an underline may reach past the edge of its field: a tight one-line field has no room under its text.
+const UNDERLINE_OVERHANG = 3;
+// With tight lines a word's box is taller than its line and sticks out of the last one, by up to 16% of its height at a
+// line height of 0.9. Less than a fifth cut off still shows the whole word down to the line it stands on.
+const TIGHT_LINE_OVERHANG = 0.2;
 const HOVER_OPEN_DELAY_MS = 180;
 // Messages hide themselves after this long, so they never sit over the page.
 const STATUS_SHOW_MS = 4_000;
@@ -297,8 +306,23 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
   style.textContent = OVERLAY_STYLES;
   const layer = document.createElement('div');
   layer.className = 'layer';
-  shadow.append(style, layer);
-  document.documentElement.append(host);
+  // Read out by screen readers: a card opened by moving the cursor leaves focus in the field, so nothing else tells them.
+  const announcer = document.createElement('div');
+  announcer.className = 'announcer';
+  announcer.dataset.testid = 'announcer';
+  announcer.setAttribute('aria-live', 'polite');
+  shadow.append(style, layer, announcer);
+
+  // On the page only while there is something to show, so a page without a checked field cannot tell it is installed.
+  function show(element: HTMLElement): void {
+    layer.append(element);
+    host.style.setProperty('zoom', String(1 / pageZoom()), 'important');
+    if (!host.isConnected) document.documentElement.append(host);
+  }
+
+  function leavePageWhenEmpty(): void {
+    if (layer.childElementCount === 0) host.remove();
+  }
 
   let issueElements: HTMLElement[] = [];
   let markTargets: Readonly<{ issue: WritingIssue; rect: DOMRect; box: DOMRect }>[] = [];
@@ -333,6 +357,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     popoverIssueId = null;
     popoverAnchor = null;
     optionButtons = [];
+    announcer.textContent = '';
   }
 
   function closeIssuePopover(): boolean {
@@ -478,7 +503,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     popover.addEventListener('pointerleave', scheduleHoverClose);
     popover.append(secondary);
 
-    layer.append(popover);
+    show(popover);
     positionPopover(popover, anchor);
     popoverElement = popover;
   }
@@ -501,8 +526,15 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     const waves = svg(FRANK_PATH, '', '0 0 40 18');
     waves.setAttribute('preserveAspectRatio', 'none');
     stamp.append(waves);
-    layer.append(stamp);
-    window.setTimeout(() => stamp.remove(), FRANK_DURATION_MS);
+    showBriefly(stamp, FRANK_DURATION_MS);
+  }
+
+  function showBriefly(element: HTMLElement, durationMs: number): void {
+    show(element);
+    window.setTimeout(() => {
+      element.remove();
+      leavePageWhenEmpty();
+    }, durationMs);
   }
 
   function sparkle(anchor: DOMRect): void {
@@ -525,8 +557,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
       star.style.setProperty('--d', `${Math.random() * 120}ms`);
       burst.append(star);
     }
-    layer.append(burst);
-    window.setTimeout(() => burst.remove(), SPARKLE_DURATION_MS);
+    showBriefly(burst, SPARKLE_DURATION_MS);
   }
 
   function setFixEffect(effect: FixEffect): void {
@@ -560,12 +591,18 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     let openIssueShown = false;
     // Scrolled text boxes (chat inputs) keep text outside their visible area; never draw marks there. Nor off the
     // screen: a long text has most of its underlines there, and each one drawn is restyled on every scroll frame.
-    const bounds = adapter.element.getBoundingClientRect();
+    const bounds = visibleArea(adapter.element);
+    // A field with no size of its own cannot be clipped by; one whose visible part is empty is scrolled out of view.
+    const fieldBox = adapter.element.getBoundingClientRect();
+    const unsized = fieldBox.width === 0 || fieldBox.height === 0;
+    const hidden = !unsized && (bounds.width === 0 || bounds.height === 0);
+    host.style.setProperty('zoom', String(1 / pageZoom()), 'important');
     const onScreen = (rect: DOMRect): boolean =>
       rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth;
-    const visible = (rect: DOMRect): boolean => onScreen(rect) && (
-      bounds.width === 0 || bounds.height === 0 || (
-        rect.bottom > bounds.top + 1 && rect.top < bounds.bottom - 1 &&
+    const visible = (rect: DOMRect): boolean => !hidden && onScreen(rect) && (
+      unsized || (
+        // The underline sits just under the word, so a last line that is cut off would have it outside the field.
+        rect.bottom > bounds.top + 1 && rect.top < bounds.bottom - 1 && rect.bottom <= bounds.bottom + Math.max(UNDERLINE_OVERHANG, rect.height * TIGHT_LINE_OVERHANG) &&
         rect.right > bounds.left && rect.left < bounds.right
       ));
     // Measured before any underline is added, so the page is laid out once rather than once per issue.
@@ -611,7 +648,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
       const target = markTargets[issueElements.indexOf(mark)];
       if (target !== undefined) showPopover(target.issue, target.rect, true);
     });
-    layer.append(mark);
+    show(mark);
     issueElements.push(mark);
     return mark;
   }
@@ -675,7 +712,17 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
       return;
     }
     cancelHoverClose();
+    const alreadyOpen = popoverIssueId === target.issue.id;
     showPopover(target.issue, target.rect, true);
+    if (!alreadyOpen) announcer.textContent = announcement(target.issue);
+  }
+
+  function announcement(issue: WritingIssue): string {
+    const [best] = issue.replacements;
+    const label = `${CATEGORY_LABELS[issue.category]}: ${issue.originalText}.`;
+    if (best === undefined) return `${label} ${issue.message}`;
+    const fix = spacingChange(issue.originalText, best)?.action ?? (best.length === 0 ? 'Remove it' : `Suggestion: ${best}`);
+    return `${label} ${fix}.${shortcutLabel === null ? '' : ` ${shortcutLabel}+1 applies it.`}`;
   }
 
   function applyOption(index: number): boolean {
@@ -696,10 +743,13 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     hoveredIssueId = null;
     firstIssue = null;
     closePopover();
+    leavePageWhenEmpty();
   }
 
   // Whole pixels keep the count sharp. A one-line field gets a smaller badge, tucked into its bottom-right corner.
   function placeBadge(badge: HTMLElement, editorRect: DOMRect): void {
+    // Nothing of the field shows, so there is nowhere to put the badge.
+    badge.hidden = editorRect.width === 0 || editorRect.height === 0;
     const compact = editorRect.height < COMPACT_FIELD_HEIGHT;
     badge.toggleAttribute('data-compact', compact);
     const size = compact ? COMPACT_BADGE_SIZE : BADGE_SIZE;
@@ -718,7 +768,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
           showPopover(firstIssue.issue, firstIssue.rect, true);
         }
       });
-      layer.append(badge);
+      show(badge);
       badgeElement = badge;
     }
     const label = state === 'checking'
@@ -746,6 +796,9 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
   function hideBadge(): void {
     badgeElement?.remove();
     badgeElement = null;
+    delete host.dataset.state;
+    delete host.dataset.issues;
+    leavePageWhenEmpty();
   }
 
   function showStatus(message: string): void {
@@ -753,7 +806,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
       statusElement = document.createElement('div');
       statusElement.className = 'status';
       statusElement.dataset.testid = 'status';
-      layer.append(statusElement);
+      show(statusElement);
     }
     statusElement.textContent = message;
     window.clearTimeout(statusTimer);
@@ -764,6 +817,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     window.clearTimeout(statusTimer);
     statusElement?.remove();
     statusElement = null;
+    leavePageWhenEmpty();
   }
 
 

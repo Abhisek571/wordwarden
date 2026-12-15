@@ -20,6 +20,7 @@ pub struct FstDictionary {
     mutable_dict: Arc<MutableDictionary>,
     /// Used for fuzzy-finding the WordId of words or metadata
     word_map: FstMap<Vec<u8>>,
+    longest_word_len: usize,
 }
 
 const EXPECTED_DISTANCE: u8 = 3;
@@ -74,9 +75,15 @@ impl FstDictionary {
         let word_map = FstMap::new(fst_bytes).expect("Unable to build FST map.");
 
         FstDictionary {
+            longest_word_len: longest_word_len(&mutable_dict),
             mutable_dict: Arc::new(mutable_dict),
             word_map,
         }
+    }
+
+    /// How many characters the longest word has. Work on longer words can be skipped: no dictionary word is near them.
+    pub(crate) fn longest_word_len(&self) -> usize {
+        self.longest_word_len
     }
 
     /// Build the fast-lookup map over a finished dictionary and keep that dictionary, rather than a copy
@@ -102,10 +109,19 @@ impl FstDictionary {
         let word_map = FstMap::new(fst_bytes).expect("Unable to build FST map.");
 
         FstDictionary {
+            longest_word_len: longest_word_len(&mutable_dict),
             mutable_dict: Arc::new(mutable_dict),
             word_map,
         }
     }
+}
+
+fn longest_word_len(dictionary: &MutableDictionary) -> usize {
+    dictionary
+        .words_iter()
+        .map(<[char]>::len)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Above this many edits the dictionary is scanned instead: the automaton for four edits takes about a second and
@@ -453,6 +469,11 @@ impl Dictionary for FstDictionary {
         max_distance: u8,
         max_results: usize,
     ) -> Vec<FuzzyMatchResult<'_>> {
+        // Each edit changes the length by one at most, so no word is close enough. An automaton for a word of tens of
+        // thousands of characters takes seconds to build and can be too large for WebAssembly's memory.
+        if word.len() > self.longest_word_len + usize::from(max_distance) {
+            return Vec::new();
+        }
         if max_distance > MAX_AUTOMATON_DISTANCE {
             self.scan_fuzzy_match(word, max_distance, max_results)
         } else {
@@ -615,6 +636,27 @@ mod tests {
         assert!(metadata.derived_from.is_none());
         assert!(dict.contains_exact_word_str("dickens"));
         assert!(dict.get_word_metadata_str("dick").unwrap().is_swear());
+    }
+
+    #[test]
+    fn words_too_long_to_match_are_skipped() {
+        let (_, dict) = test_dictionaries(&["cat", "doorbell"]);
+        assert_eq!(
+            fuzzy_matches(&dict, "doorbellxxx", 3, 10),
+            [("doorbell".to_owned(), 3)]
+        );
+        assert_eq!(fuzzy_matches(&dict, "doorbellxxxx", 3, 10), []);
+        assert_eq!(
+            fuzzy_matches(&dict, "doorbellxxxx", 4, 10),
+            [("doorbell".to_owned(), 4)]
+        );
+
+        let curated = FstDictionary::curated();
+        let longest = curated.words_iter().map(<[char]>::len).max().unwrap();
+        assert_eq!(curated.longest_word_len, longest);
+        for len in [longest + 4, 54_610, 54_611] {
+            assert_eq!(fuzzy_matches(&*curated, &"a".repeat(len), 3, 10), []);
+        }
     }
 
     #[test]

@@ -81,6 +81,18 @@ function pointAt(model: TextModel, offset: number): DomPoint | null {
   return Object.freeze({ node: segment.node, offset: offset - segment.start });
 }
 
+// A locked part of an editor (a mention, an embedded card) is contenteditable="false"; a field inside it may be open again.
+function isLocked(node: Text): boolean {
+  return node.parentElement?.closest('[contenteditable]')?.getAttribute('contenteditable')?.toLowerCase() === 'false';
+}
+
+/** Whether none of the range's text is in a locked part of the editor. */
+export function isUnlockedRange(model: TextModel, range: TextRange): boolean {
+  return !model.segments.some(({ node, start }) => (
+    start < range.end && start + node.data.length > range.start && isLocked(node)
+  ));
+}
+
 /** Text offset of the selection start inside `root`, or null when the selection is elsewhere. */
 export function selectionOffset(root: HTMLElement): number | null {
   const selection = root.ownerDocument.getSelection();

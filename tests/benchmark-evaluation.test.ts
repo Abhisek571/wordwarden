@@ -9,9 +9,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { WritingIssue } from '#/core/types';
 import type { CandidateEvidence, SpellingRanker } from '#/engines/spelling-ranker';
 import type { WordwardenCore } from '#/engines/wordwarden-core';
+import {
+  SPLIT_VERSION, comparisonKey, overlapBetweenHalves, splitFor, splitMisspellingLists, type Split, type SplitRow,
+} from '../scripts/benchmark-split.mjs';
+import { BENCHMARK_FILES, missingFiles, requiredFolder, sha256 } from './helpers/benchmark-datasets';
 import { createProductionEngine } from './helpers/production-engine';
 
-const benchmarkDirectory = process.env.WORDWARDEN_BENCHMARK_DIR ?? 'E:/CODING/Wordwarden/benchmarks';
+const benchmarkDirectory = requiredFolder('WORDWARDEN_BENCHMARK_DIR');
 const birkbeckDirectory = resolve(benchmarkDirectory, 'birkbeck');
 const jflegDirectory = resolve(benchmarkDirectory, 'jfleg');
 const lexnormDirectory = resolve(benchmarkDirectory, 'lexnorm');
@@ -19,6 +23,9 @@ const aaltoSample = resolve(benchmarkDirectory, 'aalto', 'sample.tsv');
 const FAILURE_EXAMPLES = 20;
 // WORDWARDEN_BENCHMARK_COMPARE=0 skips plain Harper and LanguageTool, for quicker runs while tuning.
 const runComparisons = process.env.WORDWARDEN_BENCHMARK_COMPARE !== '0';
+// WORDWARDEN_BENCHMARK_PARTIAL=1 runs with whatever datasets there are and marks the report as partial. Without it a
+// missing dataset stops the run: a report with holes looks like a full one to the scripts that read it.
+const allowPartial = process.env.WORDWARDEN_BENCHMARK_PARTIAL === '1';
 // LanguageTool, for comparison: the folder holding languagetool-server.jar (or a LanguageTool-x.y folder with it).
 const languageToolDirectory = process.env.WORDWARDEN_LANGUAGETOOL_DIR ?? resolve(benchmarkDirectory, 'languagetool');
 const LANGUAGETOOL_PORT = 8081;
@@ -36,8 +43,6 @@ const harperVersion = (JSON.parse(await readFile(
   'utf8',
 )) as { version: string }).version;
 
-type Split = 'tune' | 'holdout';
-type SpellingPair = Readonly<{ misspelling: string; targets: readonly string[]; split: Split }>;
 type Counts = { total: number; detected: number; topOne: number; topThree: number };
 type Report = Record<string, unknown>;
 type Checker = Readonly<{ lint(text: string): Promise<readonly WritingIssue[]> }>;
@@ -61,7 +66,18 @@ type CandidatePools = { recording: boolean; byToken: Map<string, readonly Candid
 // WORDWARDEN_BENCHMARK_RANK_CASES names a file to write, one line per tune-half misspelling, with every candidate and
 // what it was ranked by: the data the ranker's weights are fitted on. The holdout halves are never written.
 const rankCasesPath = process.env.WORDWARDEN_BENCHMARK_RANK_CASES;
-const rankCases: string[] = [];
+type RankCase = Readonly<{ set: string; misspelling: string; targets: readonly string[]; candidates: readonly CandidateEvidence[] }>;
+const rankCases: RankCase[] = [];
+// Every misspelling and right word scored in a holdout half, of any set, or in Holbrook, which is scored whole. A tune
+// case that shares one is not written:
+// the same word in a tweet's tune half and in a word list's holdout half would let the fit see a holdout word.
+const holdoutWords = new Set<string>();
+
+/** The tune cases that share no word with any holdout half, one JSON line each. */
+function rankCaseLines(): string {
+  const clean = rankCases.filter((item) => ![item.misspelling, ...item.targets].some((word) => holdoutWords.has(comparisonKey(word))));
+  return `${clean.map((item) => JSON.stringify(item)).join('\n')}\n`;
+}
 
 function recordingRanker(pools: CandidatePools) {
   return (ranker: SpellingRanker): SpellingRanker => Object.freeze({
@@ -111,8 +127,9 @@ function scoreMistake(
   const byDistance = diagnosis.byDistance[distance >= 4 ? '4+' : String(distance)];
   const evidence = issue?.ruleId === 'SpellCheck' ? pools?.byToken.get(issue.originalText.toLocaleLowerCase('en')) : undefined;
   const pool = evidence?.map((candidate) => candidate.word.toLocaleLowerCase('en'));
+  if (caseOf === undefined) for (const word of [misspelling, ...wanted]) holdoutWords.add(comparisonKey(word));
   if (rankCasesPath !== undefined && caseOf !== undefined && evidence !== undefined) {
-    rankCases.push(JSON.stringify({ set: caseOf, targets: wanted, candidates: evidence }));
+    rankCases.push({ set: caseOf, misspelling, targets: wanted, candidates: evidence });
   }
   const rank = pool === undefined ? -1 : pool.findIndex((word) => wanted.includes(word)) + 1;
   for (const counts of [bucket, byDistance]) {
@@ -170,13 +187,6 @@ function rates(counts: Counts): Report {
   };
 }
 
-// Stable split so rules can be tuned on one half and reported on the other.
-function splitFor(key: string): Split {
-  let hash = 2166136261;
-  for (const character of key) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
-  return (hash >>> 0) % 2 === 0 ? 'tune' : 'holdout';
-}
-
 function issueSummary(issue: WritingIssue): string {
   return `${issue.originalText}→${issue.replacements[0] ?? '∅'} (${issue.ruleId})`;
 }
@@ -201,40 +211,48 @@ function ruleTable(label: string, byRule: Map<string, RuleCounts>): string {
   return [`JFLEG ${label} by rule`, header, ...rows].join('\n');
 }
 
-/** Mitton's format: "$target" lines, each followed by its misspellings. */
-function parseMisspellingList(source: string): readonly SpellingPair[] {
-  const targetsByMisspelling = new Map<string, Set<string>>();
-  let target: string | null = null;
-  for (const rawLine of source.split(/\r?\n/u)) {
-    const line = rawLine.trim();
-    if (line.length === 0) continue;
-    if (line.startsWith('$')) {
-      target = line.slice(1);
-      continue;
-    }
-    if (target === null || line.includes('_') || target.includes('_')) continue;
-    if (!/^[\p{L}'-]+$/u.test(line) || !/^[\p{L}'-]+$/u.test(target)) continue;
-    if (line.toLocaleLowerCase('en') === target.toLocaleLowerCase('en')) continue;
-    const targets = targetsByMisspelling.get(line) ?? new Set<string>();
-    targets.add(target);
-    targetsByMisspelling.set(line, targets);
-  }
-  // Split by the right word, not the misspelling, so no word is tuned on in one half and scored in the other.
-  return Object.freeze([...targetsByMisspelling].map(([misspelling, targets]) => Object.freeze({
-    misspelling,
-    targets: Object.freeze([...targets]),
-    split: splitFor([...targets].map((target) => target.toLocaleLowerCase('en')).sort()[0] ?? misspelling),
-  })));
+type SpellingPair = SplitRow & Readonly<{ split: Split }>;
+
+function isScored(row: SplitRow): row is SpellingPair {
+  return row.split === 'tune' || row.split === 'holdout';
 }
 
-async function evaluateWordList(suite: Suite, name: string, file: string, engine: Checker): Promise<void> {
-  const path = resolve(birkbeckDirectory, file);
-  if (!existsSync(path)) {
-    suite.out[name] = { skipped: `missing ${path}` };
+const WORD_LIST_FILES = Object.freeze({ birkbeck: 'missp.dat', wikipedia: 'wikipedia.dat' });
+type WordListName = keyof typeof WORD_LIST_FILES;
+
+/** The misspelling lists there are, split together so no word is in one half of one list and the other of another. */
+async function loadWordLists(): Promise<Readonly<Record<string, readonly SplitRow[]>>> {
+  const present = Object.entries(WORD_LIST_FILES).filter(([, file]) => existsSync(resolve(birkbeckDirectory, file)));
+  return splitMisspellingLists(Object.fromEntries(await Promise.all(present.map(async ([name, file]) => (
+    [name, await readFile(resolve(birkbeckDirectory, file), 'utf8')] as const
+  )))));
+}
+
+/** What the scores depend on besides the engine's answers, so two reports can be told to be comparable. */
+async function scoringReport(lists: Readonly<Record<string, readonly SplitRow[]>>, missing: readonly string[]): Promise<Report> {
+  const present = BENCHMARK_FILES.filter((file) => !missing.includes(file));
+  const countOf = (rows: readonly SplitRow[], split: SplitRow['split']): number => rows.filter((row) => row.split === split).length;
+  return {
+    splitVersion: SPLIT_VERSION,
+    ...(missing.length === 0 ? {} : { partial: true, missing }),
+    node: process.version,
+    engineSha256: await sha256(coreFile),
+    datasetSha256: Object.fromEntries(await Promise.all(present.map(async (file) => (
+      [file, await sha256(resolve(benchmarkDirectory, file))] as const
+    )))),
+    wordLists: Object.fromEntries(Object.entries(lists).map(([name, rows]) => [name, {
+      total: rows.length, tune: countOf(rows, 'tune'), holdout: countOf(rows, 'holdout'),
+      mixedTargets: countOf(rows, 'mixed-targets'), conflictingInput: countOf(rows, 'conflicting-input'),
+    }])),
+  };
+}
+
+async function evaluateWordList(suite: Suite, name: WordListName, rows: readonly SplitRow[] | undefined, engine: Checker): Promise<void> {
+  if (rows === undefined) {
+    suite.out[name] = { skipped: `missing ${WORD_LIST_FILES[name]}` };
     return;
   }
-  const pairs = parseMisspellingList(await readFile(path, 'utf8'))
-    .filter((pair) => !suite.holdoutOnly || pair.split === 'holdout');
+  const pairs = rows.filter(isScored).filter((pair) => !suite.holdoutOnly || pair.split === 'holdout');
   const counts: Record<Split, Counts> = { tune: emptyCounts(), holdout: emptyCounts() };
   const diagnoses: Record<Split, Diagnosis> = { tune: emptyDiagnosis(), holdout: emptyDiagnosis() };
   const misses: string[] = [];
@@ -422,6 +440,7 @@ async function evaluateHolbrook(suite: Suite): Promise<void> {
     const issues = await suite.british.lint(line.text);
     for (const error of line.errors) {
       counts.total += 1;
+      for (const word of [line.text.slice(error.start, error.end), error.target]) holdoutWords.add(comparisonKey(word));
       const issue = issues.find((candidate) => candidate.range.start < error.end && error.start < candidate.range.end);
       if (issue === undefined) continue;
       counts.detected += 1;
@@ -705,8 +724,8 @@ function plainHarperChecker(dialect: Dialect): Checker & Readonly<{ dispose(): P
 }
 
 async function evaluateAll(suite: Suite): Promise<void> {
-  await evaluateWordList(suite, 'birkbeck', 'missp.dat', suite.british);
-  await evaluateWordList(suite, 'wikipedia', 'wikipedia.dat', suite.american);
+  await evaluateWordList(suite, 'birkbeck', wordLists.birkbeck, suite.british);
+  await evaluateWordList(suite, 'wikipedia', wordLists.wikipedia, suite.american);
   await evaluateAalto(suite);
   await evaluateLexnorm(suite);
   await evaluateHolbrook(suite);
@@ -714,6 +733,12 @@ async function evaluateAll(suite: Suite): Promise<void> {
   await evaluateJfleg(suite, 'test', 'holdout');
   await evaluateSpeed(suite);
 }
+
+const coreFile = new URL('../core/dist/wordwarden_core_bg.wasm', import.meta.url);
+const missing = await missingFiles(benchmarkDirectory, BENCHMARK_FILES);
+const missingComparison = runComparisons && findLanguageToolJar() === null
+  ? [`languagetool-server.jar in ${languageToolDirectory} (or set WORDWARDEN_BENCHMARK_COMPARE=0)`] : [];
+const wordLists = await loadWordLists();
 
 const pools: CandidatePools = { recording: true, byToken: new Map() };
 
@@ -730,17 +755,37 @@ afterAll(async () => {
 });
 
 describe('real-world benchmarks', () => {
-  it('reports spelling, grammar, false-alarm, and speed results', async () => {
+  it('has every dataset', () => {
+    if (!allowPartial) expect([...missing, ...missingComparison], `Missing from ${benchmarkDirectory}`).toEqual([]);
+  });
+
+  it('shares no word between the half used for tuning and the half that is reported', () => {
+    expect(overlapBetweenHalves(Object.values(wordLists).flat())).toEqual({ targets: [], misspellings: [] });
+  });
+
+  it('reports spelling, grammar, false-alarm, and speed results', async ({ skip }) => {
+    if (!allowPartial && missing.length + missingComparison.length > 0) skip('datasets are missing');
+    report.scoring = await scoringReport(wordLists, missing);
     await evaluateAll(Object.freeze({ out: report, american, british, holdoutOnly: false, pools }));
-    if (rankCasesPath !== undefined) await writeFile(rankCasesPath, `${rankCases.join('\n')}\n`);
+    if (rankCasesPath !== undefined) await writeFile(rankCasesPath, rankCaseLines());
     if (runComparisons) await evaluateComparisons();
     console.log(`WORDWARDEN_BENCHMARK_REPORT=${JSON.stringify(report, null, 2)}`);
     // The accuracy chart is drawn from this file (scripts/accuracy-chart.mjs).
     const reportPath = process.env.WORDWARDEN_BENCHMARK_REPORT;
     if (reportPath !== undefined) await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-    expect(Object.keys(report).length).toBeGreaterThan(0);
+    if (!allowPartial) expect(setsWithNothingScored()).toEqual([]);
   });
 });
+
+/** The sets in the report that scored nothing: a file that is there but could not be read as its format. */
+function setsWithNothingScored(): readonly string[] {
+  const scored = (value: unknown): boolean => {
+    const set = value as { holdout?: Counts; taggedErrors?: Counts; learnerText?: { sentences: number }; medianMs?: number } | undefined;
+    return (set?.holdout?.total ?? set?.taggedErrors?.total ?? set?.learnerText?.sentences ?? set?.medianMs ?? 0) > 0;
+  };
+  return ['birkbeck', 'wikipedia', 'aalto', 'twitter', 'holbrook', 'jfleg-tune', 'jfleg-holdout', 'speed']
+    .filter((name) => !scored(report[name]));
+}
 
 /** Plain Harper and LanguageTool on the holdout halves, for comparison. */
 async function evaluateComparisons(): Promise<void> {

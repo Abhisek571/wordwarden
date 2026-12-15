@@ -43,5 +43,7 @@ export interface EditorAdapter {
   capture(revision: number): EditorSnapshot;
   /** The boxes of each range's text on screen, measured together so the page is laid out only once. */
   rangesToRects(ranges: readonly TextRange[]): readonly (readonly DOMRect[])[];
+  /** For each range, whether the writer can see and change its text: not hidden, and not in a locked part. */
+  areEditable(ranges: readonly TextRange[]): readonly boolean[];
   applySuggestion(range: TextRange, replacement: string, revision: number): Promise<ApplyResult>;
 }

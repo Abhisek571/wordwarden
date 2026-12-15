@@ -25,6 +25,7 @@ function adapterWithTops(element: HTMLElement, top: (index: number) => number): 
     capture: () => Object.freeze({ revision: 0, text: '' }),
     rangesToRects: (ranges: readonly TextRange[]) =>
       ranges.map((range) => Object.freeze([new DOMRect(10, top(range.start / 10), 40, 18)])),
+    areEditable: (ranges: readonly unknown[]) => ranges.map(() => true),
     applySuggestion: () => Promise.resolve(Object.freeze({ applied: true, revision: 1 })),
   });
 }
@@ -92,6 +93,36 @@ describe('drawing underlines again', () => {
     const below = window.innerHeight + 100;
     overlay.renderIssues(adapterWithTops(field, (index) => (index === 1 ? below : 20)), Object.freeze([issueAt(0), issueAt(1)]));
     expect(marks().map((mark) => mark.dataset.issueId)).toEqual(['issue-0']);
+  });
+});
+
+describe('a field scrolled out of the box around it', () => {
+  function scrolledAway(): HTMLElement {
+    const box = document.createElement('div');
+    box.style.overflow = 'auto';
+    box.getBoundingClientRect = () => new DOMRect(0, 300, 400, 200);
+    const field = document.createElement('div');
+    field.getBoundingClientRect = () => new DOMRect(0, 10, 400, 100);
+    box.append(field);
+    document.body.append(box);
+    return field;
+  }
+
+  it('gets no underlines over the page around the box', () => {
+    const { overlay, marks } = overlayWithShadow();
+    overlay.renderIssues(adapterWithTops(scrolledAway(), () => 20), Object.freeze([issueAt(0)]));
+    expect(marks()).toHaveLength(0);
+    overlay.destroy();
+  });
+
+  it('still gets underlines when nothing cuts it off', () => {
+    const { overlay, marks } = overlayWithShadow();
+    const field = document.createElement('div');
+    field.getBoundingClientRect = () => new DOMRect(0, 10, 400, 100);
+    document.body.append(field);
+    overlay.renderIssues(adapterWithTops(field, () => 20), Object.freeze([issueAt(0)]));
+    expect(marks()).toHaveLength(1);
+    overlay.destroy();
   });
 });
 

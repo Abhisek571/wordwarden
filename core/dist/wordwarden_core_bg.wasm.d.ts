@@ -2,7 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_checker_free: (a: number, b: number) => void;
-export const checker_add_words: (a: number, b: number, c: number) => void;
+export const checker_add_words: (a: number, b: any) => [number, number];
 export const checker_check: (a: number, b: number, c: number) => [number, number, number];
 export const checker_new: (a: number) => number;
 export const checker_set_rules: (a: number, b: any) => [number, number];

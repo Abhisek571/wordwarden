@@ -2,8 +2,11 @@ import { browser } from 'wxt/browser';
 import {
   clearSettings, loadRecentErrors, loadSettings, recordRecentError, recordTypingStats, saveSettings,
 } from '#/core/storage';
-import { PAGE_STATUS_REQUEST, isRuntimeRequest, type Diagnostics, type RuntimeResponse } from '#/core/messages';
-import { mergeSettings, parseSettings, type TypeCheckSettings } from '#/core/settings';
+import {
+  PAGE_STATUS_REQUEST, isRuntimeRequest, type Diagnostics, type RuntimeRequest, type RuntimeResponse,
+  type SettingsPatch,
+} from '#/core/messages';
+import { MAX_SETTINGS_LIST_LENGTH, mergeSettings, parseSettings, type TypeCheckSettings } from '#/core/settings';
 import { createDiagnostics, isPageStatus, type PageStatus, type RecentError } from '#/core/diagnostics';
 import { createEngineService } from '#/engines/engine-service';
 
@@ -55,14 +58,46 @@ function checkSettings(): Promise<TypeCheckSettings> {
 
 // Requests only the popup and Settings may make. A content script runs inside web pages, so it may not wipe or
 // replace settings or read the diagnostic log.
-const EXTENSION_PAGE_REQUESTS = new Set(['data:clear', 'settings:replace', 'site:set-enabled', 'diagnostics']);
+const EXTENSION_PAGE_REQUESTS: ReadonlySet<RuntimeRequest['type']> = new Set<RuntimeRequest['type']>([
+  'data:clear', 'settings:replace', 'site:set-enabled', 'diagnostics:get',
+]);
+
+type RequestSender = Readonly<{ tab?: unknown; url?: string }>;
+
+// Settings opens in a tab of its own, so having a tab does not make a sender a web page; its address does.
+function isExtensionPage(sender: RequestSender): boolean {
+  if (sender.url === undefined) return sender.tab === undefined;
+  return sender.url.startsWith(browser.runtime.getURL('/'));
+}
+
+const LIST_FULL_ERRORS = Object.freeze({
+  dictionary: 'The dictionary is full. Remove some words in Settings to add more.',
+  ignoredIssueHashes: 'The ignore list is full. Reset ignored suggestions in Settings to add more.',
+  disabledSites: 'The list of turned-off websites is full. Turn some back on in Settings to add more.',
+});
+type SettingsList = keyof typeof LIST_FULL_ERRORS;
+const SETTINGS_LISTS = Object.freeze(Object.keys(LIST_FULL_ERRORS) as SettingsList[]);
+
+// Checked before saving: parseSettings cuts a list that is too long, which would drop an entry without a word.
+function fullListError(patch: SettingsPatch): string | null {
+  const full = SETTINGS_LISTS.find((field) => (patch[field]?.length ?? 0) > MAX_SETTINGS_LIST_LENGTH);
+  return full === undefined ? null : LIST_FULL_ERRORS[full];
+}
+
+/** `stored` with only the additions and removals that turned `base` into `next`. */
+function mergeListChange(stored: readonly string[], base: readonly string[], next: readonly string[]): string[] {
+  const before = new Set(base);
+  const after = new Set(next);
+  const kept = stored.filter((value) => after.has(value) || !before.has(value));
+  return [...new Set([...kept, ...next.filter((value) => !before.has(value))])];
+}
 
 export async function handleRequest(
   request: unknown,
-  sender: Readonly<{ tab?: unknown }> = Object.freeze({}),
+  sender: RequestSender = Object.freeze({}),
 ): Promise<RuntimeResponse> {
   if (!isRuntimeRequest(request)) return Object.freeze({ ok: false, error: 'Invalid request.' });
-  if (sender.tab !== undefined && EXTENSION_PAGE_REQUESTS.has(request.type)) {
+  if (EXTENSION_PAGE_REQUESTS.has(request.type) && !isExtensionPage(sender)) {
     return Object.freeze({ ok: false, error: 'Not allowed from a web page.' });
   }
   if (request.type === 'settings:get') {
@@ -81,16 +116,16 @@ export async function handleRequest(
       // A list changed in another tab since this one read it: apply only this tab's additions and removals to the
       // stored list, so neither tab's change is lost.
       const patch: Record<string, unknown> = { ...request.patch };
-      for (const field of ['dictionary', 'ignoredIssueHashes', 'disabledSites'] as const) {
+      for (const field of SETTINGS_LISTS) {
         const base = request.base?.[field];
         const next = request.patch[field];
         if (next === undefined || base === undefined) continue;
         if (base.length === current[field].length && base.every((value, index) => value === current[field][index])) continue;
-        const added = next.filter((value) => !base.includes(value));
-        const removed = new Set(base.filter((value) => !next.includes(value)));
-        const merged = [...new Set([...current[field].filter((value) => !removed.has(value)), ...added])];
+        const merged = mergeListChange(current[field], base, next);
         patch[field] = field === 'ignoredIssueHashes' ? merged : merged.sort();
       }
+      const error = fullListError(patch);
+      if (error !== null) return Object.freeze({ ok: false, error });
       const settings = mergeSettings(current, patch as Partial<TypeCheckSettings>);
       if (settingsEqual(current, settings)) return Object.freeze({ ok: true, settings: current });
       await saveSettings(settings);
@@ -104,7 +139,10 @@ export async function handleRequest(
       const hostname = request.hostname.toLowerCase();
       if (request.enabled) disabled.delete(hostname);
       else disabled.add(hostname);
-      const settings = mergeSettings(current, { disabledSites: [...disabled].sort() });
+      const patch = { disabledSites: [...disabled].sort() };
+      const error = fullListError(patch);
+      if (error !== null) return Object.freeze({ ok: false, error });
+      const settings = mergeSettings(current, patch);
       await saveSettings(settings);
       return Object.freeze({ ok: true, settings });
     });
@@ -158,7 +196,7 @@ export default defineBackground(() => {
   browser.storage.onChanged.addListener((_changes, areaName) => {
     if (areaName === 'local') forgetSettings();
   });
-  browser.runtime.onMessage.addListener((request: unknown, sender: { tab?: unknown }) =>
+  browser.runtime.onMessage.addListener((request: unknown, sender: RequestSender) =>
     handleRequest(request, sender).catch((error: unknown): RuntimeResponse => {
       const message = error instanceof Error ? error.message : String(error);
       void recordError('background', message);

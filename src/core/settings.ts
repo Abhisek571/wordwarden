@@ -121,7 +121,7 @@ function parseCustomUnderlines(value: unknown): CustomUnderlines {
 function isStringArray(value: unknown): value is readonly string[] {
   return (
     Array.isArray(value) &&
-    value.length <= 10_000 &&
+    value.length <= MAX_SETTINGS_LIST_LENGTH &&
     value.every((item) => typeof item === 'string')
   );
 }
@@ -157,7 +157,7 @@ export const MAX_SETTINGS_LIST_LENGTH = 10_000;
 function stringArray(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return [];
   return Object.freeze(
-    value.filter((item): item is string => typeof item === 'string').slice(0, 10_000),
+    value.filter((item): item is string => typeof item === 'string').slice(0, MAX_SETTINGS_LIST_LENGTH),
   );
 }
 

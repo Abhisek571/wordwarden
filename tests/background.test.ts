@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type TypeCheckSettings } from '#/core/settings';
+import { DEFAULT_SETTINGS, MAX_SETTINGS_LIST_LENGTH, type TypeCheckSettings } from '#/core/settings';
 
 const storage = vi.hoisted(() => ({
   loadSettings: vi.fn<() => Promise<TypeCheckSettings>>(),
@@ -17,6 +17,7 @@ vi.mock('wxt/browser', () => ({
     runtime: {
       getManifest: vi.fn(),
       getPlatformInfo: vi.fn(),
+      getURL: (path: string) => `chrome-extension://wordwarden${path}`,
       onMessage: { addListener: vi.fn() },
     },
     tabs,
@@ -77,13 +78,116 @@ describe('background settings writes', () => {
     expect([...stored[key]].sort()).toEqual([...Object.values(firstPatch)[0], ...Object.values(secondPatch)[0]].sort());
   });
 
-  it('refuses requests that wipe or replace settings from a web page', async () => {
+  const restrictedRequests = [
+    { type: 'data:clear' },
+    { type: 'settings:replace', settings: DEFAULT_SETTINGS },
+    { type: 'site:set-enabled', hostname: 'one.example', enabled: false },
+    { type: 'diagnostics:get', hostname: null, tabId: null, webAssemblyAvailable: true },
+  ] as const;
+
+  it.each(restrictedRequests)('refuses $type from a content script', async (request) => {
+    storage.loadSettings.mockResolvedValue(DEFAULT_SETTINGS);
     const { handleRequest } = await import('../entrypoints/background');
-    for (const type of ['data:clear', 'settings:replace'] as const) {
-      const request = type === 'data:clear' ? { type } : { type, settings: DEFAULT_SETTINGS };
-      await expect(handleRequest(request, { tab: { id: 1 } })).resolves.toMatchObject({ ok: false });
+    for (const sender of [
+      { tab: { id: 1 } },
+      { tab: { id: 1 }, url: 'https://web.example/' },
+      // A frame without a tab (a prerendered page) is still a web page.
+      { url: 'https://web.example/' },
+      { tab: { id: 1 }, url: 'https://web.example/?chrome-extension://wordwarden/options.html' },
+      { tab: { id: 1 }, url: 'chrome-extension://wordwarden-lookalike/options.html' },
+    ]) {
+      await expect(handleRequest(request, sender)).resolves.toEqual({ ok: false, error: 'Not allowed from a web page.' });
     }
     expect(storage.saveSettings).not.toHaveBeenCalled();
+    expect(storage.clearSettings).not.toHaveBeenCalled();
+  });
+
+  it.each(restrictedRequests)('allows $type from Settings in its own tab and from the popup', async (request) => {
+    storage.loadSettings.mockResolvedValue(DEFAULT_SETTINGS);
+    storage.loadRecentErrors.mockResolvedValue([]);
+    const { browser } = await import('wxt/browser');
+    vi.mocked(browser.runtime.getManifest).mockReturnValue({ version: '1.6.4' } as never);
+    vi.mocked(browser.runtime.getPlatformInfo).mockResolvedValue({ os: 'win' } as never);
+    const { handleRequest } = await import('../entrypoints/background');
+    for (const sender of [
+      { tab: { id: 1 }, url: 'chrome-extension://wordwarden/options.html#advanced' },
+      { url: 'chrome-extension://wordwarden/popup.html' },
+    ]) {
+      await expect(handleRequest(request, sender)).resolves.toMatchObject({ ok: true });
+    }
+  });
+
+  describe('full lists', () => {
+    const entries = (count: number): readonly string[] =>
+      Array.from({ length: count }, (_, index) => `w${String(index).padStart(5, '0')}`);
+
+    function storeIn(initial: Partial<TypeCheckSettings>): () => TypeCheckSettings {
+      let stored: TypeCheckSettings = { ...DEFAULT_SETTINGS, ...initial };
+      storage.loadSettings.mockImplementation(async () => stored);
+      storage.saveSettings.mockImplementation(async (settings) => {
+        stored = settings;
+      });
+      return () => stored;
+    }
+
+    it.each(['dictionary', 'ignoredIssueHashes', 'disabledSites'] as const)(
+      'refuses the second of two tabs adding the last %s entry instead of dropping one', async (field) => {
+        const base = entries(MAX_SETTINGS_LIST_LENGTH - 1);
+        const stored = storeIn({ [field]: base });
+        const { handleRequest } = await import('../entrypoints/background');
+        const [first, second] = await Promise.all(['aaa', 'zzz'].map((added) => handleRequest({
+          type: 'settings:update', patch: { [field]: [...base, added].sort() }, base: { [field]: base },
+        })));
+        expect(first).toMatchObject({ ok: true });
+        expect(second).toMatchObject({ ok: false, error: expect.stringContaining('full') });
+        expect(stored()[field]).toHaveLength(MAX_SETTINGS_LIST_LENGTH);
+        expect(stored()[field]).toEqual([...base, 'aaa'].sort());
+      },
+    );
+
+    it('still takes a duplicate, a removal and a swap when the list is full', async () => {
+      const full = entries(MAX_SETTINGS_LIST_LENGTH);
+      const stored = storeIn({ dictionary: full });
+      const { handleRequest } = await import('../entrypoints/background');
+      const stale = full.slice(0, -1);
+      const last = full[full.length - 1] ?? '';
+      await expect(handleRequest({
+        type: 'settings:update', patch: { dictionary: full }, base: { dictionary: stale },
+      })).resolves.toMatchObject({ ok: true });
+      await expect(handleRequest({
+        type: 'settings:update', patch: { dictionary: [...stale.slice(1), 'swapped'] }, base: { dictionary: stale },
+      })).resolves.toMatchObject({ ok: true });
+      expect(stored().dictionary).toHaveLength(MAX_SETTINGS_LIST_LENGTH);
+      expect(stored().dictionary).toContain(last);
+      expect(stored().dictionary).not.toContain(full[0]);
+    });
+
+    it('says so when no more websites can be turned off, and still turns one back on', async () => {
+      const sites = entries(MAX_SETTINGS_LIST_LENGTH).map((name) => `${name}.example`);
+      const stored = storeIn({ disabledSites: sites });
+      const { handleRequest } = await import('../entrypoints/background');
+      await expect(handleRequest({ type: 'site:set-enabled', hostname: 'a.example', enabled: false }))
+        .resolves.toMatchObject({ ok: false, error: expect.stringContaining('full') });
+      expect(stored().disabledSites).toEqual(sites);
+      await expect(handleRequest({ type: 'site:set-enabled', hostname: sites[0], enabled: false }))
+        .resolves.toMatchObject({ ok: true });
+      await expect(handleRequest({ type: 'site:set-enabled', hostname: sites[0], enabled: true }))
+        .resolves.toMatchObject({ ok: true });
+      expect(stored().disabledSites).toHaveLength(MAX_SETTINGS_LIST_LENGTH - 1);
+    });
+
+    it('keeps the stored list and takes the next change after a rejected write', async () => {
+      const stored = storeIn({ dictionary: ['kept'] });
+      const { handleRequest } = await import('../entrypoints/background');
+      storage.saveSettings.mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
+      const add = (word: string) => handleRequest({
+        type: 'settings:update', patch: { dictionary: ['kept', word] }, base: { dictionary: ['kept'] },
+      });
+      await expect(add('lost')).rejects.toThrow('quota');
+      expect(stored().dictionary).toEqual(['kept']);
+      await expect(add('next')).resolves.toMatchObject({ ok: true });
+      expect(stored().dictionary).toEqual(['kept', 'next']);
+    });
   });
 
   it('returns authoritative settings without saving a no-op patch', async () => {

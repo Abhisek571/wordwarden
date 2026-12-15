@@ -559,3 +559,214 @@ test('leaves Alt+digit typed in another control alone while a card is open', asy
   expect(await page.evaluate(() => document.activeElement?.id)).toBe('other');
   await page.close();
 });
+
+async function openFixture(path: string, body: string): Promise<Readonly<{ page: Page; cdp: CDPSession }>> {
+  if (context === null) throw new Error('Extension browser context did not start.');
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('DOM.enable');
+  const url = `http://127.0.0.1:4173/${path}`;
+  await page.route(url, (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html>${body}` }));
+  await page.goto(url);
+  return { page, cdp };
+}
+
+type Box = Readonly<{ left: number; top: number; right: number; bottom: number }>;
+
+/** The boxes of the underlines drawn, without the space around each word that makes it easier to point at. */
+async function underlineBoxes(cdp: CDPSession): Promise<readonly Box[]> {
+  const boxes: Box[] = [];
+  for (const node of await shadowNodes(cdp, 'issue-mark')) {
+    const { model } = await cdp.send('DOM.getBoxModel', { nodeId: node.nodeId });
+    const [left = 0, top = 0, , , right = 0, bottom = 0] = model.border;
+    boxes.push({ left: left + 4, top: top + 4, right: right - 4, bottom: bottom - 8 });
+  }
+  return boxes;
+}
+
+async function marksAppear(cdp: CDPSession, count: number): Promise<void> {
+  await expect.poll(async () => (await shadowNodes(cdp, 'issue-mark')).length, { timeout: 10_000 }).toBe(count);
+}
+
+test('clears local data from the Settings page', async () => {
+  if (context === null) throw new Error('Extension browser context did not start.');
+  const settings = await context.newPage();
+  await settings.goto(`chrome-extension://${loadedExtensionId()}/options.html`);
+  await settings.getByTestId('dictionary-word').fill('Clearable');
+  await settings.getByRole('button', { name: 'Add word', exact: true }).click();
+  await expect(settings.getByRole('button', { name: 'Remove Clearable', exact: true })).toBeVisible();
+  settings.on('dialog', (dialog) => void dialog.accept());
+  await settings.locator('.danger-zone').getByRole('button').click();
+  await expect(settings.getByRole('button', { name: 'Remove Clearable', exact: true })).toHaveCount(0);
+  await settings.close();
+});
+
+test('leaves no trace on a page until a field is checked', async () => {
+  const { page, cdp } = await openFixture('untouched', '<textarea id="field" style="width:400px;height:80px"></textarea><button>Away</button>');
+  await page.waitForTimeout(500);
+  await expect(page.locator('#typecheck-root')).toHaveCount(0);
+  await page.locator('#field').fill('Some wrods here.');
+  await marksAppear(cdp, 1);
+  await page.locator('#field').fill('');
+  await page.locator('button').focus();
+  await expect(page.locator('#typecheck-root')).toHaveCount(0);
+  await page.close();
+});
+
+test('draws underlines and the badge only in the part of a field that shows', async () => {
+  const lines = Array.from({ length: 12 }, () => 'wrods').join('\n');
+  const { page, cdp } = await openFixture('clipped', `
+    <div id="clip" style="overflow:hidden;width:300px;height:90px;border:1px solid">
+      <textarea id="field" style="width:500px;height:400px;font:16px/20px Arial;margin:0;border:0;padding:0">${lines}</textarea>
+    </div>`);
+  await page.locator('#field').focus();
+  await marksAppear(cdp, 4);
+  const clip = await page.locator('#clip').boundingBox();
+  if (clip === null) throw new Error('The clipped box is not on the page.');
+  for (const box of await underlineBoxes(cdp)) expect(box.bottom).toBeLessThanOrEqual(clip.y + clip.height + 3);
+  const [badge] = await shadowNodes(cdp, 'status-badge');
+  if (!badge) throw new Error('Missing badge.');
+  const { model } = await cdp.send('DOM.getBoxModel', { nodeId: badge.nodeId });
+  expect(model.border[4]).toBeLessThanOrEqual(clip.x + clip.width);
+  expect(model.border[5]).toBeLessThanOrEqual(clip.y + clip.height);
+  await page.close();
+});
+
+test('hides the badge while its field is scrolled out of sight', async () => {
+  const { page, cdp } = await openFixture('scrolled-away', `
+    <div id="box" style="overflow:auto;width:400px;height:150px;border:1px solid">
+      <textarea id="field" style="width:300px;height:80px;margin:0">Some wrods here.</textarea><div style="height:900px"></div>
+    </div>`);
+  await page.locator('#field').focus();
+  await marksAppear(cdp, 1);
+  const badgeShows = async (): Promise<boolean> => {
+    const [badge] = await shadowNodes(cdp, 'status-badge');
+    if (!badge) return false;
+    // A box model exists only for what is drawn.
+    return cdp.send('DOM.getBoxModel', { nodeId: badge.nodeId }).then(() => true, () => false);
+  };
+  expect(await badgeShows()).toBe(true);
+  await page.locator('#box').evaluate((box) => { box.scrollTop = 600; });
+  await expect.poll(badgeShows).toBe(false);
+  await page.locator('#box').evaluate((box) => { box.scrollTop = 0; });
+  await expect.poll(badgeShows).toBe(true);
+  await page.close();
+});
+
+test('underlines a word in a large title with tight lines', async () => {
+  const { page, cdp } = await openFixture('title', `
+    <h1 id="field" contenteditable="true" style="font:700 32px/1 'Segoe UI', Arial;margin:20px;padding:0;width:500px">A wrods title</h1>`);
+  await page.locator('#field').focus();
+  await marksAppear(cdp, 1);
+  await page.close();
+});
+
+test('removes underlines when the box around the field closes', async () => {
+  const { page, cdp } = await openFixture('collapsing', `
+    <div id="panel" style="overflow:hidden;height:200px">
+      <textarea id="field" style="width:300px;height:80px">Some wrods here.</textarea>
+    </div>`);
+  await page.locator('#field').focus();
+  await marksAppear(cdp, 1);
+  await page.locator('#panel').evaluate((panel) => { panel.style.height = '0'; });
+  await marksAppear(cdp, 0);
+  await page.close();
+});
+
+for (const [name, style] of [
+  ['a scaled box', '#box { transform: scale(1.5); transform-origin: 0 0; }'],
+  ['a zoomed box', '#box { zoom: 1.5; }'],
+  ['a zoomed page', 'html { zoom: 1.25; }'],
+] as const) {
+  test(`puts underlines under the words in ${name}`, async () => {
+    // The same text in a div laid out the same way shows where the word really is.
+    const look = 'position:absolute;left:20px;top:20px;width:300px;height:100px;margin:0;border:0;padding:0;font:16px/20px Arial;white-space:pre-wrap';
+    const text = 'First line here.\nThen some wrods come.';
+    const { page, cdp } = await openFixture(`scaled-${name.replaceAll(' ', '-')}`, `<style>${style}</style>
+      <div id="box"><div id="twin" style="${look};visibility:hidden">${text}</div><textarea id="field" style="${look};resize:none">${text}</textarea></div>`);
+    await page.locator('#field').focus();
+    await marksAppear(cdp, 1);
+    const word = await page.evaluate(() => {
+      const node = document.getElementById('twin')?.firstChild;
+      if (!(node instanceof Text)) throw new Error('Missing text.');
+      const range = document.createRange();
+      range.setStart(node, node.data.indexOf('wrods'));
+      range.setEnd(node, node.data.indexOf('wrods') + 5);
+      const { left, right, bottom } = range.getBoundingClientRect();
+      return { left, right, bottom };
+    });
+    const [box] = await underlineBoxes(cdp);
+    if (box === undefined) throw new Error('Missing underline.');
+    for (const side of ['left', 'right', 'bottom'] as const) {
+      expect(Math.abs(box[side] - word[side]), `${side}: ${box[side]} and ${word[side]}`).toBeLessThanOrEqual(3);
+    }
+    await page.close();
+  });
+}
+
+test('skips hidden and locked text inside an editor', async () => {
+  const { page, cdp } = await openFixture('locked', `
+    <style>.gone { display: none }</style>
+    <div id="field" contenteditable="true" style="width:500px">
+      <p>Plain wrods here.</p><p contenteditable="false">Locked wrods here.</p><p>Some <span class="gone">teh hidden</span> text.</p>
+    </div>`);
+  await page.locator('#field').focus();
+  await marksAppear(cdp, 1);
+  const [badge] = await shadowNodes(cdp, 'status-badge');
+  expect(attributes(badge!)['aria-label']).toBe('Wordwarden: 1 suggestion');
+  await page.close();
+});
+
+test('keeps what is typed while a slow editor takes a fix', async () => {
+  // Draws every change 150 ms late, as a busy chat box does.
+  const { page, cdp } = await openFixture('slow', `
+    <div id="field" contenteditable="true" style="width:500px">Say wrods</div>
+    <script>
+      const field = document.getElementById('field');
+      field.addEventListener('input', (event) => {
+        if (event.inputType !== 'insertText' || event.data !== null && event.data.length === 1) return;
+        const fixed = field.textContent;
+        field.textContent = 'Say wrods';
+        document.getSelection().collapse(field.firstChild, field.firstChild.length);
+        setTimeout(() => {
+          const typed = field.textContent.slice('Say wrods'.length);
+          field.textContent = fixed + typed;
+          document.getSelection().collapse(field.firstChild, field.firstChild.length);
+        }, 150);
+      });
+    </script>`);
+  await page.locator('#field').click();
+  await page.keyboard.press('End');
+  await marksAppear(cdp, 1);
+  await page.evaluate(() => {
+    const commands: string[] = [];
+    (window as unknown as { commands: string[] }).commands = commands;
+    document.addEventListener('beforeinput', (event) => commands.push(event.inputType), true);
+    document.addEventListener('input', (event) => commands.push((event as InputEvent).inputType), true);
+  });
+  const [mark] = await shadowNodes(cdp, 'issue-mark');
+  await clickShadowNode(page, cdp, mark!);
+  await expect.poll(async () => (await shadowNodes(cdp, 'apply-suggestion')).length).toBeGreaterThan(0);
+  const [option] = await shadowNodes(cdp, 'apply-suggestion');
+  await clickShadowNode(page, cdp, option!);
+  await page.keyboard.type(' now', { delay: 10 });
+  await page.waitForTimeout(700);
+  await expect(page.locator('#field')).toHaveText(/ now$/u);
+  expect(await page.evaluate(() => (window as unknown as { commands: string[] }).commands)).not.toContain('historyUndo');
+  await page.close();
+});
+
+test('tells screen readers about the suggestion under the cursor', async () => {
+  const { page, cdp } = await openFixture('announced', '<textarea id="field" style="width:400px;height:80px">Some wrods here.</textarea>');
+  await page.locator('#field').focus();
+  await marksAppear(cdp, 1);
+  await page.keyboard.press('Control+Home');
+  for (let index = 0; index < 7; index += 1) await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await shadowNodes(cdp, 'issue-popover')).length).toBe(1);
+  const [announcer] = await shadowNodes(cdp, 'announcer');
+  if (!announcer) throw new Error('Missing announcement.');
+  const { outerHTML } = await cdp.send('DOM.getOuterHTML', { nodeId: announcer.nodeId });
+  expect(outerHTML).toContain('aria-live="polite"');
+  expect(outerHTML).toContain('wrods');
+  await page.close();
+});

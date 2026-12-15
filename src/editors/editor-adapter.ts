@@ -4,8 +4,9 @@ import type {
   EditorSnapshot,
   TextRange,
 } from '#/core/types';
-import type { SupportedEditor } from './editor-detection';
-import { buildTextModel, rangeForOffsets, selectionOffset } from './dom-offsets';
+import { closestSupportedEditor, type SupportedEditor } from './editor-detection';
+import { pageZoom } from './page-geometry';
+import { buildTextModel, isUnlockedRange, rangeForOffsets, selectionOffset } from './dom-offsets';
 
 const ids = new WeakMap<HTMLElement, string>();
 let nextId = 1;
@@ -78,13 +79,19 @@ function textControlRects(
   const outer = document.createElement('div');
   const mirror = document.createElement('div');
   const bounds = element.getBoundingClientRect();
+  // Where the page scales or zooms the field, the copy is made at the field's own size and scaled the same way.
+  const { offsetWidth, offsetHeight } = element;
+  const scaled = offsetWidth > 0 && offsetHeight > 0;
 
   Object.assign(outer.style, {
     position: 'fixed',
     left: `${bounds.left}px`,
     top: `${bounds.top}px`,
-    width: `${bounds.width}px`,
-    height: `${bounds.height}px`,
+    width: `${scaled ? offsetWidth : bounds.width}px`,
+    height: `${scaled ? offsetHeight : bounds.height}px`,
+    transform: scaled ? `scale(${bounds.width / offsetWidth}, ${bounds.height / offsetHeight})` : 'none',
+    transformOrigin: '0 0',
+    zoom: String(1 / pageZoom()),
     overflow: 'hidden',
     visibility: 'hidden',
     pointerEvents: 'none',
@@ -143,6 +150,12 @@ function hasFocus(element: HTMLElement): boolean {
   );
 }
 
+// Checked right before writing: the field may have turned into a password box, been locked, or lost focus since its text
+// was checked. Without focus the text would go to whatever field has it.
+function canWrite(element: HTMLElement): boolean {
+  return hasFocus(element) && closestSupportedEditor(element) === element;
+}
+
 function applyTextControl(
   element: HTMLInputElement | HTMLTextAreaElement,
   range: TextRange,
@@ -150,8 +163,7 @@ function applyTextControl(
   revision: number,
 ): ApplyResult {
   element.focus();
-  // A field that was removed or hidden cannot take focus, and the text would go to whatever field has it.
-  if (!hasFocus(element)) return Object.freeze({ applied: false, revision });
+  if (!canWrite(element)) return Object.freeze({ applied: false, revision });
   element.setSelectionRange(range.start, range.end);
   // Native insertion preserves undo history and emits the host's input event.
   // Do not fall back to setRangeText: it can corrupt the existing undo stack.
@@ -203,10 +215,46 @@ function comparable(text: string): string {
   return text.replace(/ /gu, ' ');
 }
 
-async function settledText(element: HTMLElement, expected: string): Promise<string> {
+type WriterWatch = Readonly<{
+  /** Whether the writer has typed, pasted, undone or started composing since the watch began. */
+  edited(): boolean;
+  /** Runs an edit of ours, whose own events do not count. */
+  ours<T>(edit: () => T): T;
+  stop(): void;
+}>;
+
+function watchWriter(document: Document): WriterWatch {
+  let edited = false;
+  let editing = false;
+  const onEdit = (): void => {
+    if (!editing) edited = true;
+  };
+  const events = ['beforeinput', 'compositionstart'] as const;
+  for (const event of events) document.addEventListener(event, onEdit, true);
+  return Object.freeze({
+    edited: () => edited,
+    ours: <T>(edit: () => T): T => {
+      editing = true;
+      try {
+        return edit();
+      } finally {
+        editing = false;
+      }
+    },
+    stop: () => {
+      for (const event of events) document.removeEventListener(event, onEdit, true);
+    },
+  });
+}
+
+async function settledText(element: HTMLElement, expected: string, writer: WriterWatch): Promise<string> {
   await nextTask();
   let text = buildTextModel(element).text;
-  for (let waited = 0; comparable(text) !== comparable(expected) && waited < REDRAW_WAIT_MS; waited += REDRAW_POLL_MS) {
+  for (
+    let waited = 0;
+    comparable(text) !== comparable(expected) && waited < REDRAW_WAIT_MS && !writer.edited();
+    waited += REDRAW_POLL_MS
+  ) {
     await new Promise((resolve) => window.setTimeout(resolve, REDRAW_POLL_MS));
     text = buildTextModel(element).text;
   }
@@ -219,47 +267,68 @@ async function applyContentEditable(
   replacement: string,
   revision: number,
 ): Promise<ApplyResult> {
-  const declined = Object.freeze({ applied: false, revision });
+  const writer = watchWriter(element.ownerDocument);
+  try {
+    const applied = await replaceInContentEditable(element, range, replacement, writer);
+    return Object.freeze({ applied, revision: applied ? revision + 1 : revision });
+  } finally {
+    writer.stop();
+  }
+}
+
+/** Puts the fix in place of the word. False when it is not there afterwards. */
+async function replaceInContentEditable(
+  element: HTMLElement,
+  range: TextRange,
+  replacement: string,
+  writer: WriterWatch,
+): Promise<boolean> {
+  const document = element.ownerDocument;
   const before = buildTextModel(element).text;
-  const selection = element.ownerDocument.getSelection();
-  if (selection === null) return declined;
+  const selection = document.getSelection();
+  if (selection === null) return false;
   element.focus();
-  if (!hasFocus(element)) return declined;
-  if (!await selectWord(element, selection, range, before)) return declined;
-  const applied = element.ownerDocument.execCommand('insertText', false, replacement);
-  if (!applied) return declined;
+  if (!await selectWord(element, selection, range, before, writer)) return false;
+  if (!writer.ours(() => document.execCommand('insertText', false, replacement))) return false;
+  // Editors that draw from their own model do it in a microtask of the input event, so it is done after one more.
+  await Promise.resolve();
+  const inserted = buildTextModel(element).text;
   // Some editors redraw the field after the input event, Twitch's a moment later; check what they ended up with.
   const expected = before.slice(0, range.start) + replacement + before.slice(range.end);
-  let after = await settledText(element, expected);
+  const after = await settledText(element, expected, writer);
+  if (comparable(after) === comparable(expected)) return true;
+  // The writer went on typing: the text will not settle, and an undo would take away what they typed.
+  if (writer.edited()) return comparable(inserted) === comparable(expected);
   if (comparable(after) === comparable(before)) {
     // CKEditor 5 draws its text again from its own model, undoing the browser's insertion. It takes text from a
     // beforeinput event instead, which the browser does not send for execCommand. An editor that ignores the event
     // is left as it was, since a page-made beforeinput changes nothing by itself.
-    if (!await selectWord(element, selection, range, after)) return declined;
-    dispatchInsertText(element, replacement);
-    after = await settledText(element, expected);
+    if (!await selectWord(element, selection, range, after, writer)) return false;
+    writer.ours(() => dispatchInsertText(element, replacement));
+    return comparable(await settledText(element, expected, writer)) === comparable(expected);
   }
-  if (comparable(after) !== comparable(expected)) {
-    // The editor put the text somewhere else. Undo it rather than leave a mangled sentence, but only when
-    // something changed: an undo with nothing inserted would remove the writer's own last edit.
-    if (comparable(after) !== comparable(before)) element.ownerDocument.execCommand('undo');
-    return declined;
-  }
-  return Object.freeze({ applied: true, revision: revision + 1 });
+  // The editor put the text somewhere else. Undo it rather than leave a mangled sentence, but only while the insertion
+  // is the last thing that happened: undo works on the whole page and takes back whatever came last.
+  if (after === inserted && canWrite(element)) document.execCommand('undo');
+  return false;
 }
 
 /**
  * Selects the range, again until it stays selected: editors such as Twitch's put their old cursor back a moment
- * after getting focus, over the word just selected. False when it will not stay or the text changed meanwhile.
+ * after getting focus, over the word just selected. False when it will not stay, or the text, the field or the writer's
+ * place changed meanwhile.
  */
-async function selectWord(element: HTMLElement, selection: Selection, range: TextRange, text: string): Promise<boolean> {
+async function selectWord(
+  element: HTMLElement, selection: Selection, range: TextRange, text: string, writer: WriterWatch,
+): Promise<boolean> {
   for (let attempt = 0; attempt < SELECT_ATTEMPTS; attempt += 1) {
+    if (!canWrite(element)) return false;
     const domRange = rangeForOffsets(element, range);
     if (domRange === null) return false;
     selection.removeAllRanges();
     selection.addRange(domRange);
     await selectionSettled(element.ownerDocument);
-    if (buildTextModel(element).text !== text) return false;
+    if (writer.edited() || !canWrite(element) || buildTextModel(element).text !== text) return false;
     if (selectionMatches(selection, element, range)) return true;
   }
   return false;
@@ -275,6 +344,27 @@ function dispatchInsertText(element: HTMLElement, replacement: string): void {
   }));
 }
 
+function contentEditableRects(element: HTMLElement, ranges: readonly TextRange[]): readonly (readonly DOMRect[])[] {
+  const model = buildTextModel(element);
+  const measured = element.ownerDocument.createRange();
+  return Object.freeze(ranges.map((range) => {
+    const domRange = rangeForOffsets(element, range, model, measured);
+    return domRange === null
+      ? Object.freeze([])
+      : Object.freeze(Array.from(domRange.getClientRects()));
+  }));
+}
+
+// Text that takes up no room on screen is hidden (`display: none`) or a space the browser collapsed.
+function areEditableInContentEditable(element: HTMLElement, ranges: readonly TextRange[]): readonly boolean[] {
+  const model = buildTextModel(element);
+  const rects = contentEditableRects(element, ranges);
+  return Object.freeze(ranges.map((range, index) => (
+    isUnlockedRange(model, range) &&
+    (range.start === range.end || (rects[index] ?? []).some((rect) => rect.width > 0 && rect.height > 0))
+  )));
+}
+
 /** Where the writer's cursor is, as a text offset, or null when it cannot be told. */
 export function caretOffset(element: HTMLElement): number | null {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
@@ -283,8 +373,19 @@ export function caretOffset(element: HTMLElement): number | null {
   return selectionOffset(element);
 }
 
+// Whether an input method is composing in each field, kept by field: a field gets a new adapter at every visit.
+const composingByField = new WeakMap<SupportedEditor, boolean>();
+
+function watchComposition(element: SupportedEditor): void {
+  if (composingByField.has(element)) return;
+  composingByField.set(element, false);
+  element.addEventListener('compositionstart', () => { composingByField.set(element, true); });
+  element.addEventListener('compositionend', () => { composingByField.set(element, false); });
+}
+
 export function createEditorAdapter(element: SupportedEditor): EditorAdapter {
   const id = idFor(element);
+  watchComposition(element);
   return Object.freeze({
     id,
     element,
@@ -292,25 +393,23 @@ export function createEditorAdapter(element: SupportedEditor): EditorAdapter {
       element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
         ? textControlSnapshot(element, revision)
         : contentEditableSnapshot(element, revision),
-    rangesToRects: (ranges: readonly TextRange[]): readonly (readonly DOMRect[])[] => {
-      if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-        return textControlRects(element, ranges);
-      }
-      const model = buildTextModel(element);
-      const measured = element.ownerDocument.createRange();
-      return Object.freeze(ranges.map((range) => {
-        const domRange = rangeForOffsets(element, range, model, measured);
-        return domRange === null
-          ? Object.freeze([])
-          : Object.freeze(Array.from(domRange.getClientRects()));
-      }));
-    },
+    rangesToRects: (ranges: readonly TextRange[]): readonly (readonly DOMRect[])[] =>
+      element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+        ? textControlRects(element, ranges)
+        : contentEditableRects(element, ranges),
+    areEditable: (ranges: readonly TextRange[]): readonly boolean[] =>
+      element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+        ? Object.freeze(ranges.map(() => true))
+        : areEditableInContentEditable(element, ranges),
     applySuggestion: (
       range: TextRange,
       replacement: string,
       revision: number,
     ): Promise<ApplyResult> =>
-      element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+      // Text put in while an input method is composing would end or garble what is being composed.
+      composingByField.get(element) === true
+        ? Promise.resolve(Object.freeze({ applied: false, revision }))
+        : element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
         // A throw (a field type that cannot select) becomes a failed promise, which the caller recovers from.
         ? new Promise((resolve) => { resolve(applyTextControl(element, range, replacement, revision)); })
         : applyContentEditable(element, range, replacement, revision),

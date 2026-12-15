@@ -60,6 +60,11 @@ impl ExprLinter for SplitWords {
             return None;
         }
 
+        // Too long to be two words. Looking up every start of a word of tens of thousands of characters takes seconds.
+        if chars.len() > 2 * self.dict.longest_word_len() {
+            return None;
+        }
+
         // Split positions after a dictionary word spelled exactly as the start of this one. Looking each
         // start up finds the same words as a prefix tree of the whole dictionary, without building one.
         let len = chars.len();

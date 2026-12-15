@@ -2,10 +2,12 @@ import nspell from 'nspell';
 import { browser } from 'wxt/browser';
 import type { EnglishDialect, IssueCategory } from '#/core/types';
 import { isPopularVocabularyWord } from '#/core/popular-vocabulary';
+import { SLIP_TABLE } from '#/engines/chunk-slip-table';
+import { createSlipScorer, parseSlipTable } from '#/engines/chunk-slips';
 import { DELETION, DOUBLE_DROP, INSERTION, SUBSTITUTION, SWAP } from '#/engines/edit-costs';
 import { phoneticKey } from '#/engines/phonetic-key';
 import { EMPTY_WORD_PAIRS, parseWordPairs, type WordPairs } from '#/engines/word-pairs';
-import { SLURS, VULGAR_WORDS } from '#/engines/offensive-words';
+import { SLURS, SWEARING, VULGAR_WORDS } from '#/engines/offensive-words';
 
 /** The words either side of a misspelling, lower-cased, when only spaces separate them from it. */
 export type WordContext = Readonly<{
@@ -401,6 +403,58 @@ function slipWeight(token: string, candidate: string): number {
   return weight;
 }
 
+/** How much of the two words is the same letters, in any order: 1 for "freind" and "friend", 0 for "cat" and "dog". */
+function sharedLetters(token: string, candidate: string): number {
+  const left = new Map<string, number>();
+  for (const letter of token) left.set(letter, (left.get(letter) ?? 0) + 1);
+  let shared = 0;
+  for (const letter of candidate) {
+    const count = left.get(letter) ?? 0;
+    if (count === 0) continue;
+    left.set(letter, count - 1);
+    shared += 1;
+  }
+  return (2 * shared) / (token.length + candidate.length);
+}
+
+// People who cannot spell a word mostly get its consonants right: "definately" and "definitely" are both "dfntl".
+function consonants(word: string): string {
+  return word.replace(/[^b-df-hj-np-tv-xz]/gu, '').replace(/(.)\1+/gu, '$1');
+}
+
+const LETTER_COUNT = 26;
+
+/** Which letters a word has, one bit each. */
+function letterSet(word: string): number {
+  let letters = 0;
+  for (let index = 0; index < word.length; index += 1) {
+    const letter = word.charCodeAt(index) - LETTER_A;
+    if (letter >= 0 && letter < LETTER_COUNT) letters |= 1 << letter;
+  }
+  return letters;
+}
+
+// Adds up neighbouring bits in pairs, fours and eights at once; a loop over the bits took a fifth of the ranker's time.
+function bitCount(value: number): number {
+  const pairs = value - ((value >>> 1) & 0x55555555);
+  const fours = (pairs & 0x33333333) + ((pairs >>> 2) & 0x33333333);
+  return Math.imul((fours + (fours >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+}
+
+// A badly misspelt word ("exsepilay") is further from the right one than the searches by edits go, but has most of its
+// letters. With these limits the right word was found for 81% of the Birkbeck tune half, up from 71%; wider ones found
+// hardly more and took several times as long.
+const LOOKALIKE_MAX_OTHER_LETTERS = 3;
+const LOOKALIKE_MAX_LENGTH_DIFFERENCE = 3;
+const LOOKALIKE_MIN_SHARED = 0.65;
+const LOOKALIKE_LIMIT = 20;
+
+// A guess further from the word than half its letters is a guess at random ("menhadenhresting" → "misunderstanding").
+// Leaving those out made the right word come first more often on the Birkbeck tune half, and the card offers them less.
+function farLimit(token: string): number {
+  return Math.max(3, Math.ceil(token.length / 2));
+}
+
 const RANK_CACHE_SIZE = 2000;
 
 const CONTEXT_FLOOR = 0.01;
@@ -425,8 +479,10 @@ function contextFit(pairs: WordPairs, word: string, context: WordContext): numbe
  * What is known of one candidate, each in powers of two of how likely it makes the candidate: how common the word is,
  * whether a left-out or swapped letter ("workd" is "worked"), a slipped finger, a kept ending ("-ing") or a word that
  * sounds right ("nite" is "night") turns it into the misspelling, which letters slipped ("e" for "a" is common, "z"
- * for "a" is not), how well it fits the words either side ("the form of", not "the from of"), and how many letters
- * are off.
+ * for "a" is not), how well it fits the words either side ("the form of", not "the from of"), how many letters
+ * are off, how many of its letters were typed at all, how many it has more or fewer, and whether its first letter and
+ * its consonants were right. `likelihood` is the log2 chance that the word was typed this way, by the runs of letters
+ * people swap ("tion" typed as "shun"; chunk-slips.ts).
  */
 export type RankSignals = Readonly<{
   frequency: number;
@@ -441,32 +497,48 @@ export type RankSignals = Readonly<{
   twoEdits: number;
   threeEdits: number;
   moreEdits: number;
+  sharedLetters: number;
+  missingLetters: number;
+  extraLetters: number;
+  firstLetter: number;
+  sameConsonants: number;
+  likelihood: number;
 }>;
 
 export type RankWeights = Readonly<Record<keyof RankSignals, number>>;
 
 /**
  * How much each signal counts in the one score candidates are sorted by. Fitted on the tune halves of the spelling
- * benchmarks only (Birkbeck, Wikipedia, typing slips and tweets, each counted equally), by trying each weight up and
+ * benchmarks only (Birkbeck, Wikipedia, typing slips and tweets, each counted equally, leaving out any case that shares
+ * a word with a holdout half), by trying each weight up and
  * down in turn for as long as the share of right words ranked first went up: `node scripts/rank-weights.mjs` (see
  * docs/BENCHMARKS.md). Before, distance was a hard tier: a word two letters off never beat one a letter off.
+ * The letter signals (shared letters to same consonants) count far more than the old ones: once they were added, a
+ * word spelt by ear ("nite") and a neighbour's word ("of chese days") no longer outweighed them, and making them do
+ * so cost 0.5 to 1.7 points of typing slips and tweets.
  */
 export const RANK_WEIGHTS: RankWeights = Object.freeze({
   frequency: 2,
-  commonTypo: 12.94,
-  keySlip: 4.9,
-  endingMatch: 5.24,
-  byEar: 2.86,
-  slip: 1.93,
-  context: 1,
-  droppedG: 8,
+  commonTypo: 8.13,
+  keySlip: 4.44,
+  endingMatch: -1,
+  byEar: 0.63,
+  slip: 1,
+  context: 0.75,
+  droppedG: 6,
   // Set by hand, not fitted: the benchmarks have no user's dictionary to learn it from. It is the smallest weight with
   // which a personal or bundled word one slip away ("OpenAl" for "OpenAI") outranks a common word two letters off
   // ("Open"), as when distance was a hard tier.
   personal: 16,
-  twoEdits: -14.5,
-  threeEdits: -27.5,
-  moreEdits: -30,
+  twoEdits: -6.12,
+  threeEdits: -11.5,
+  moreEdits: -15.56,
+  sharedLetters: 28,
+  missingLetters: 3,
+  extraLetters: -3,
+  firstLetter: 7.97,
+  sameConsonants: 3,
+  likelihood: 1.13,
 });
 
 export function blendedScore(signals: RankSignals, weights: RankWeights = RANK_WEIGHTS): number {
@@ -481,7 +553,8 @@ export type CandidateEvidence = Readonly<{ word: string; tier: number; signals: 
 
 const NO_SIGNALS: RankSignals = Object.freeze({
   frequency: 0, commonTypo: 0, keySlip: 0, endingMatch: 0, byEar: 0, slip: 0, context: 0, droppedG: 0,
-  personal: 0, twoEdits: 0, threeEdits: 0, moreEdits: 0,
+  personal: 0, twoEdits: 0, threeEdits: 0, moreEdits: 0, sharedLetters: 0, missingLetters: 0, extraLetters: 0,
+  firstLetter: 0, sameConsonants: 0, likelihood: 0,
 });
 
 export function createSpellingRankerFromData(
@@ -515,6 +588,32 @@ export function createSpellingRankerFromData(
   }
   addWords(personalWords);
   const frequencies = frequencyIndex(entries);
+  const slipTable = parseSlipTable(SLIP_TABLE);
+
+  // What the search for look-alikes needs of each word in `sortedWords`, so going through all of them stays quick.
+  const letterSets = Int32Array.from(frequencies.sortedWords, letterSet);
+  const wordLengths = Uint8Array.from(frequencies.sortedWords, (word) => Math.min(word.length, 255));
+  const logFrequencies = Float64Array.from(frequencies.sortedWords, (word) => Math.log2(1 + frequencyOf(word)));
+
+  /** The common words that have most letters in common with the token, likeliest first. */
+  function lookalikes(token: string): readonly string[] {
+    const tokenLetters = letterSet(token);
+    const found: { word: string; score: number }[] = [];
+    // The whole list is gone through, so the cheap tests come first.
+    for (let index = 0; index < letterSets.length; index += 1) {
+      const longer = (wordLengths[index] ?? 0) - token.length;
+      if (longer > LOOKALIKE_MAX_LENGTH_DIFFERENCE || longer < -LOOKALIKE_MAX_LENGTH_DIFFERENCE) continue;
+      if (bitCount((letterSets[index] ?? 0) ^ tokenLetters) > LOOKALIKE_MAX_OTHER_LETTERS) continue;
+      const word = frequencies.sortedWords[index] ?? '';
+      const shared = sharedLetters(token, word);
+      if (shared < LOOKALIKE_MIN_SHARED || SWEARING.test(word)) continue;
+      const score = weights.sharedLetters * shared + weights.frequency * (logFrequencies[index] ?? 0) +
+        weights.firstLetter * Number(word[0] === token[0]) +
+        (longer > 0 ? weights.missingLetters * longer : weights.extraLetters * -longer);
+      found.push({ word, score });
+    }
+    return found.sort((left, right) => right.score - left.score).slice(0, LOOKALIKE_LIMIT).map(({ word }) => word);
+  }
 
   // Film subtitles leave out newer words ("smartphone", "covid") and contractions; news text, from the word pairs,
   // has many of them, in about as many words of text.
@@ -610,6 +709,9 @@ export function createSpellingRankerFromData(
       ...coreCandidates,
       ...editCandidates.map((edit) => displayFor(edit, lowercaseToken)),
       ...soundCandidates.map((word) => displayFor(word, lowercaseToken)),
+      ...(spokenToken ? lookalikes(normalizedToken) : [])
+        .map((word) => displayFor(word, lowercaseToken))
+        .filter((word) => checker.correct(word)),
     ];
     const unique = new Map<string, string>();
     // The token with its capitals put right (`london` → `London`, `i'm` → `I'm`) goes first, as it is, when the core
@@ -633,7 +735,15 @@ export function createSpellingRankerFromData(
       unique.set(key, trimmed);
     }
 
+    const tokenConsonants = consonants(normalizedToken);
+    const likelihoodOf = createSlipScorer(slipTable, normalizedToken);
+    const reach = farLimit(normalizedToken);
     const ranked = [...unique.values()]
+      .filter((candidate) => {
+        const normalizedCandidate = candidate.toLocaleLowerCase('en');
+        return normalizedCandidate === knownForm || structuralMatch(normalizedToken, normalizedCandidate) ||
+          nearPersonalKeys.has(normalizedCandidate) || editDistance(normalizedToken, normalizedCandidate) <= reach;
+      })
       .map((candidate) => {
         const normalizedCandidate = candidate.toLocaleLowerCase('en');
         const distance = editDistance(normalizedToken, normalizedCandidate);
@@ -658,6 +768,12 @@ export function createSpellingRankerFromData(
           twoEdits: Number(rankDistance === 2),
           threeEdits: Number(rankDistance === 3),
           moreEdits: Number(rankDistance > 3),
+          sharedLetters: sharedLetters(normalizedToken, normalizedCandidate),
+          missingLetters: Math.max(0, normalizedCandidate.length - normalizedToken.length),
+          extraLetters: Math.max(0, normalizedToken.length - normalizedCandidate.length),
+          firstLetter: Number(normalizedCandidate[0] === normalizedToken[0]),
+          sameConsonants: Number(consonants(normalizedCandidate) === tokenConsonants),
+          likelihood: likelihoodOf(normalizedCandidate),
         });
         return Object.freeze({
           candidate,

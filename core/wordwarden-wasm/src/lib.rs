@@ -75,8 +75,20 @@ impl Checker {
         }
     }
 
-    /// Adds words to the dictionary, as words of this checker's dialect.
-    pub fn add_words(&mut self, words: Vec<String>) {
+    /// Adds words to the dictionary, as words of this checker's dialect. Anything but an array of strings is refused,
+    /// and then no word is added.
+    // Taken as a plain value: a `Vec<String>` parameter throws on a bad entry after the checker is borrowed, and the
+    // borrow never ends, so every later call fails.
+    pub fn add_words(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string[]")] words: JsValue,
+    ) -> Result<(), JsError> {
+        const BAD_WORDS: &str = "add_words needs an array of strings";
+        if !words.is_array() {
+            return Err(JsError::new(BAD_WORDS));
+        }
+        let words: Vec<String> =
+            serde_wasm_bindgen::from_value(words).map_err(|_| JsError::new(BAD_WORDS))?;
         // A word is kept once whatever its case, so "wordwarden" after "Wordwarden" changes the spelling, not the
         // count. Any spelling the dictionary does not have yet means a rebuild.
         let changed = words.iter().any(|word| {
@@ -101,13 +113,15 @@ impl Checker {
                 LintGroup::new_curated_empty_config(self.dictionary.clone(), self.dialect.into());
             self.lint_group.config.merge_from(config);
         }
+        Ok(())
     }
 
     /// Replaces the rule settings with an object such as `{ OxfordComma: false }`. Rules it does not name keep
-    /// their built-in setting.
-    pub fn set_rules(&mut self, rules: JsValue) -> Result<(), String> {
-        self.lint_group.config =
-            serde_wasm_bindgen::from_value(rules).map_err(|error| error.to_string())?;
+    /// their built-in setting. Settings other than true and false are refused, and then nothing changes.
+    pub fn set_rules(&mut self, rules: JsValue) -> Result<(), JsError> {
+        self.lint_group.config = serde_wasm_bindgen::from_value(rules).map_err(|_| {
+            JsError::new("set_rules needs an object of rule names and true or false")
+        })?;
         Ok(())
     }
 

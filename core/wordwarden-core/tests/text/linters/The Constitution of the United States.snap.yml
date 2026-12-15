@@ -67,6 +67,7 @@ Suggest:
   - Replace with: “debounce”
   - Replace with: “decease”
   - Replace with: “decencies”
+  - Replace with: “decenter”
   - Replace with: “defaced”
   - Replace with: “defacer”
   - Replace with: “defaces”
@@ -75,7 +76,6 @@ Suggest:
   - Replace with: “defanged”
   - Replace with: “defangs”
   - Replace with: “defeated”
-  - Replace with: “defeater”
 
 
 
@@ -968,11 +968,11 @@ Suggest:
   - Replace with: “Debounce”
   - Replace with: “Decease”
   - Replace with: “Decencies”
+  - Replace with: “Decenter”
   - Replace with: “Defaced”
   - Replace with: “Defacer”
   - Replace with: “Defaces”
   - Replace with: “Defame”
-  - Replace with: “Defang”
 
 
 

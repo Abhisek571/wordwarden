@@ -26,6 +26,7 @@ function editorAdapter(element: HTMLElement): EditorAdapter {
         text: 'wors',
       }),
     rangesToRects: (ranges: readonly unknown[]) => ranges.map(() => Object.freeze([new DOMRect(10, 10, 40, 18)])),
+    areEditable: (ranges: readonly unknown[]) => ranges.map(() => true),
     applySuggestion: () => Promise.resolve(Object.freeze({ applied: true, revision: 1 })),
   });
 }
@@ -282,6 +283,7 @@ describe('issue popover', () => {
 
   it('switches the page palette for colour-blind writers', () => {
     const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    overlay.showBadge(new DOMRect(0, 0, 100, 100), 'clear', 0);
     const host = document.querySelector<HTMLElement>('#typecheck-root');
     overlay.setColorVision('red-green', DEFAULT_CUSTOM_UNDERLINES);
     expect(host?.dataset.vision).toBe('red-green');

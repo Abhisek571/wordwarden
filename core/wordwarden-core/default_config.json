@@ -1221,6 +1221,13 @@
 						},
 						{
 							"Bool": {
+								"name": "HolyGrail",
+								"state": true,
+								"label": "Holy Grail"
+							}
+						},
+						{
+							"Bool": {
 								"name": "HolyWar",
 								"state": true,
 								"label": "Holy War"
@@ -2216,6 +2223,13 @@
 								"name": "PronounKnew",
 								"state": true,
 								"label": "Pronoun Knew"
+							}
+						},
+						{
+							"Bool": {
+								"name": "IndefinitePronounHave",
+								"state": true,
+								"label": "Indefinite Pronoun Have"
 							}
 						},
 						{
@@ -3905,6 +3919,13 @@
 						},
 						{
 							"Bool": {
+								"name": "ResponsibleFor",
+								"state": true,
+								"label": "Responsible For"
+							}
+						},
+						{
+							"Bool": {
 								"name": "ReverseEngineer",
 								"state": true
 							}
@@ -4414,6 +4435,13 @@
 								"name": "BarelyUn",
 								"state": true,
 								"label": "Barely Un-"
+							}
+						},
+						{
+							"Bool": {
+								"name": "BareWithMe",
+								"state": true,
+								"label": "Bare With Me"
 							}
 						},
 						{
@@ -6191,6 +6219,13 @@
 								"name": "BehindTheScenes",
 								"state": true,
 								"label": "Behind The Scenes"
+							}
+						},
+						{
+							"Bool": {
+								"name": "BellowBelow",
+								"state": true,
+								"label": "Bellow Below"
 							}
 						},
 						{

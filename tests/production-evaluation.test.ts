@@ -1,21 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import american from 'dictionary-en';
-import frequencies from 'subtlex-word-frequencies';
-import { wordwardenCoreWasmUrl } from './helpers/wordwarden-core-wasm';
-import { createWordwardenCore, type WordwardenCore } from '#/engines/wordwarden-core';
-import { createSpellingRankerFromData } from '#/engines/spelling-ranker';
 import type { WritingIssue } from '#/core/types';
-import { readBundledExtraWords } from './helpers/production-engine';
+import { requiredFolder } from './helpers/benchmark-datasets';
+import { createProductionEngine } from './helpers/production-engine';
 
 type Row = Readonly<Record<string, string>>;
 type SpellingError = Readonly<{ wrong: string; correct: string; type: string }>;
 
-const datasetDirectory = process.env.TYPECHECK_EVALUATION_DATASET_DIR ?? 'E:/downlode';
+const datasetDirectory = requiredFolder('TYPECHECK_EVALUATION_DATASET_DIR');
 const spellingPath = resolve(datasetDirectory, 'synthetic_spelling_correction_5000.csv');
 const punctuationPath = resolve(datasetDirectory, 'synthetic_punctuation_restoration_5000.csv');
-const decoder = new TextDecoder();
 const SUPPORTED_PUNCTUATION_TYPES = new Set(['apostrophe', 'comma', 'period', 'question_mark', 'hyphen']);
 
 function parseCsv(source: string): readonly Row[] {
@@ -99,20 +94,6 @@ function reportGroups(groups: ReadonlyMap<string, readonly string[]>): Readonly<
     category,
     Object.freeze([...examples]),
   ])));
-}
-
-async function createProductionEngine(): Promise<WordwardenCore> {
-  const engine = createWordwardenCore(Object.freeze({
-    wasmUrl: wordwardenCoreWasmUrl,
-    createSpellingRanker: async (_dialect, personalWords) => createSpellingRankerFromData(
-      Object.freeze({ aff: decoder.decode(american.aff), dic: decoder.decode(american.dic) }),
-      frequencies,
-      personalWords,
-    ),
-    loadExtraWords: readBundledExtraWords,
-  }));
-  await engine.setup('american', Object.freeze([]));
-  return engine;
 }
 
 describe('production correction dataset evaluation', () => {

@@ -17,6 +17,26 @@ describe('bundled extra words (SCOWL size 70)', () => {
     }
   });
 
+  it('leaves out words that only another variety of English spells that way', async () => {
+    for (const [dialect, foreign] of [
+      ['american', ['coloured']], ['british', ['counselor', 'honor', 'mold']],
+      ['canadian', ['counselor', 'honor', 'mold']], ['australian', ['counselor', 'honor', 'mold']],
+    ] as const) {
+      const words = new Set(await readBundledExtraWords(dialect));
+      expect(foreign.filter((word) => words.has(word)), dialect).toEqual([]);
+    }
+  });
+
+  it('flags the American spelling for a British writer, with the British one as the fix', async () => {
+    const engine = await createProductionEngine('british');
+    try {
+      const issues = await engine.lint('It was an honor to see you.');
+      expect(spellingIssuesFor(issues, 'honor')[0]?.replacements[0]).toBe('honour');
+    } finally {
+      await engine.dispose();
+    }
+  }, 60_000);
+
   it('stops flagging less common words while still catching misspellings', async () => {
     const engine = await createProductionEngine('american');
     try {

@@ -9,6 +9,7 @@ if (!['accuracy', 'resources'].includes(kind) || reportPath === undefined) {
   throw new Error('Usage: node scripts/website-numbers.mjs <accuracy|resources> <report.json>');
 }
 const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+if (report.scoring?.partial) throw new Error(`${reportPath} is from a run with datasets missing; it is not charted.`);
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const round = (value) => (typeof value === 'number' ? Math.round(value * 10) / 10 : null);
 

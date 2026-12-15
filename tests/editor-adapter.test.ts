@@ -129,3 +129,187 @@ describe('editor adapter contract', () => {
     expect(execCommand).not.toHaveBeenCalled();
   });
 });
+
+describe('a rich editor changed while a fix is being applied', () => {
+  let commands: string[] = [];
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    commands = [];
+  });
+
+  function richEditor(text: string): HTMLElement {
+    const root = document.createElement('div');
+    root.contentEditable = 'true';
+    root.tabIndex = 0;
+    root.textContent = text;
+    document.body.append(root);
+    return root;
+  }
+
+  // Inserts at the selection, as the browser does, and then lets the test do what the writer or the page does next.
+  function insertThen(root: HTMLElement, next: () => void): void {
+    document.execCommand = vi.fn((command, _showUi, replacement) => {
+      commands.push(command);
+      if (command !== 'insertText') return true;
+      root.textContent = (root.textContent ?? '').replace('recieve', replacement ?? '');
+      next();
+      return true;
+    });
+  }
+
+  function type(root: HTMLElement, text: string): void {
+    root.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, inputType: 'insertText', data: text }));
+    root.textContent += text;
+    root.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+  }
+
+  it('keeps what the writer typed while the fix was settling, and reports the fix as applied', async () => {
+    const root = richEditor('I recieve it.');
+    insertThen(root, () => { setTimeout(() => type(root, ' Thanks'), 0); });
+    expect(await createEditorAdapter(root).applySuggestion({ start: 2, end: 9 }, 'receive', 0))
+      .toEqual({ applied: true, revision: 1 });
+    expect(root.textContent).toBe('I receive it. Thanks');
+    expect(commands).toEqual(['insertText']);
+  });
+
+  it('never undoes after the writer typed, even when the editor put the fix elsewhere', async () => {
+    const root = richEditor('I recieve it.');
+    document.execCommand = vi.fn((command, _showUi, replacement) => {
+      commands.push(command);
+      if (command === 'insertText') {
+        root.append(document.createTextNode(replacement ?? ''));
+        setTimeout(() => type(root, '!'), 0);
+      }
+      return true;
+    });
+    expect(await createEditorAdapter(root).applySuggestion({ start: 2, end: 9 }, 'receive', 0))
+      .toEqual({ applied: false, revision: 0 });
+    expect(commands).toEqual(['insertText']);
+    expect(root.textContent).toBe('I recieve it.receive!');
+  });
+
+  it('never undoes once another field has focus', async () => {
+    const root = richEditor('I recieve it.');
+    const other = document.createElement('input');
+    document.body.append(other);
+    document.execCommand = vi.fn((command, _showUi, replacement) => {
+      commands.push(command);
+      if (command === 'insertText') {
+        root.append(document.createTextNode(replacement ?? ''));
+        setTimeout(() => other.focus(), 0);
+      }
+      return true;
+    });
+    expect(await createEditorAdapter(root).applySuggestion({ start: 2, end: 9 }, 'receive', 0))
+      .toEqual({ applied: false, revision: 0 });
+    expect(commands).toEqual(['insertText']);
+  });
+
+  it('never undoes a change the page made after the insertion', async () => {
+    const root = richEditor('I recieve it.');
+    insertThen(root, () => { setTimeout(() => { root.textContent = 'Another draft.'; }, 0); });
+    expect(await createEditorAdapter(root).applySuggestion({ start: 2, end: 9 }, 'receive', 0))
+      .toEqual({ applied: false, revision: 0 });
+    expect(commands).toEqual(['insertText']);
+    expect(root.textContent).toBe('Another draft.');
+  });
+
+  it('inserts nothing when focus moves to another field before the word is selected', async () => {
+    const root = richEditor('I recieve it.');
+    const password = document.createElement('input');
+    password.type = 'password';
+    document.body.append(password);
+    insertThen(root, () => undefined);
+    const applying = createEditorAdapter(root).applySuggestion({ start: 2, end: 9 }, 'receive', 0);
+    password.focus();
+    expect(await applying).toEqual({ applied: false, revision: 0 });
+    expect(commands).toEqual([]);
+    expect(password.value).toBe('');
+  });
+
+  it('inserts nothing while an input method is composing', async () => {
+    const root = richEditor('I recieve it.');
+    insertThen(root, () => undefined);
+    const applying = createEditorAdapter(root).applySuggestion({ start: 2, end: 9 }, 'receive', 0);
+    root.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    expect(await applying).toEqual({ applied: false, revision: 0 });
+    expect(commands).toEqual([]);
+  });
+
+  it('inserts nothing in an editor that was removed or made read-only meanwhile', async () => {
+    for (const change of [
+      (root: HTMLElement) => root.remove(),
+      (root: HTMLElement) => root.setAttribute('contenteditable', 'false'),
+    ]) {
+      const root = richEditor('I recieve it.');
+      insertThen(root, () => undefined);
+      const applying = createEditorAdapter(root).applySuggestion({ start: 2, end: 9 }, 'receive', 0);
+      change(root);
+      expect(await applying).toEqual({ applied: false, revision: 0 });
+      expect(commands).toEqual([]);
+    }
+  });
+});
+
+describe('a fix chosen while an input method is composing', () => {
+  it('is not put in, in a text box or a rich editor', async () => {
+    for (const field of [document.createElement('textarea'), document.createElement('div')]) {
+      document.body.replaceChildren(field);
+      if (field instanceof HTMLTextAreaElement) field.value = 'I recieve it.';
+      else {
+        field.contentEditable = 'true';
+        field.tabIndex = 0;
+        field.textContent = 'I recieve it.';
+      }
+      document.execCommand = vi.fn(() => true);
+      const adapter = createEditorAdapter(field);
+      field.focus();
+      field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      expect(await adapter.applySuggestion({ start: 2, end: 9 }, 'receive', 0)).toEqual({ applied: false, revision: 0 });
+      expect(document.execCommand).not.toHaveBeenCalled();
+      field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    }
+  });
+});
+
+describe('going back to a field', () => {
+  it('adds its composition listeners only once', () => {
+    const field = document.createElement('textarea');
+    document.body.replaceChildren(field);
+    const listen = vi.spyOn(field, 'addEventListener');
+    for (let visit = 0; visit < 5; visit += 1) createEditorAdapter(field);
+    expect(listen.mock.calls.filter(([type]) => type === 'compositionstart')).toHaveLength(1);
+  });
+
+  it('still knows that an input method is composing there', async () => {
+    const field = document.createElement('textarea');
+    field.value = 'I recieve it.';
+    document.body.replaceChildren(field);
+    document.execCommand = vi.fn(() => true);
+    createEditorAdapter(field);
+    field.focus();
+    field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    const result = await createEditorAdapter(field).applySuggestion({ start: 2, end: 9 }, 'receive', 0);
+    expect(result).toEqual({ applied: false, revision: 0 });
+  });
+});
+
+describe('fields that turned private', () => {
+  it.each([
+    ['a password field', (input: HTMLInputElement) => { input.type = 'password'; }],
+    ['a payment field', (input: HTMLInputElement) => { input.autocomplete = 'cc-number'; }],
+    ['a one-time code', (input: HTMLInputElement) => { input.autocomplete = 'one-time-code'; }],
+    ['a read-only field', (input: HTMLInputElement) => { input.readOnly = true; }],
+    ['a disabled field', (input: HTMLInputElement) => { input.disabled = true; }],
+  ])('are not written to: %s', async (_name, change) => {
+    const input = document.createElement('input');
+    input.value = 'I recieve it.';
+    document.body.append(input);
+    document.execCommand = vi.fn(() => true);
+    const adapter = createEditorAdapter(input);
+    change(input);
+    expect(await adapter.applySuggestion({ start: 2, end: 9 }, 'receive', 4)).toEqual({ applied: false, revision: 4 });
+    expect(document.execCommand).not.toHaveBeenCalled();
+  });
+});

@@ -6,15 +6,18 @@ bundled into the extension.
 | Layer | Command | Data | Gate |
 |---|---|---|---|
 | Unit tests | `npm test` | in-repo | must pass |
-| Grammar regression set | `npm test` (`tests/grammar-evaluation.test.ts`) | `tests/fixtures/grammar-cases.ts` | ≥ 65/66 fixed, 0 false alarms |
-| Synthetic regression sets | `npm run evaluate:datasets` | `E:/downlode/*.csv` (`TYPECHECK_EVALUATION_DATASET_DIR`) | locked thresholds |
-| Real-world benchmarks | `npm run evaluate:benchmarks` | `E:/CODING/Wordwarden/benchmarks` (`WORDWARDEN_BENCHMARK_DIR`) | report; compare before/after |
+| Grammar regression set | `npm test` (`tests/grammar-evaluation.test.ts`) | `tests/fixtures/grammar-cases.ts` | see the thresholds in the test |
+| Synthetic regression sets | `npm run evaluate:datasets` | CSV files in the folder `TYPECHECK_EVALUATION_DATASET_DIR` names | locked thresholds |
+| Real-world benchmarks | `npm run evaluate:benchmarks` | the folder `WORDWARDEN_BENCHMARK_DIR` names | report; compare before/after |
 | Browser tests | `npm run test:e2e` (Chromium), `npm run test:firefox` (real Firefox) | `tests/fixtures/editor.html` | must pass |
 | Real sites | manual | Gmail, GitHub, Reddit, Twitch in Chrome and Firefox | checklist below |
 
 ## Real-world datasets
 
-Download into `WORDWARDEN_BENCHMARK_DIR` (default `E:/CODING/Wordwarden/benchmarks`). Missing files are skipped.
+Download into the folder `WORDWARDEN_BENCHMARK_DIR` names; there is no default. A missing or empty file stops the run
+and is named. `WORDWARDEN_BENCHMARK_PARTIAL=1` runs with the files there are and marks the report `partial`; such a
+report must not be used for the charts. The report's `scoring` records the split version, the hashes of the engine and
+of every dataset, and how many misspellings were scored and left out.
 The weekly Accuracy workflow on GitHub downloads the same files from their original sites on each run and
 redraws `docs/accuracy.svg`; none of the data is committed. It also adds the release's numbers to
 `docs/accuracy-history.json` and redraws `docs/accuracy-history.svg`, the line chart across releases
@@ -35,7 +38,7 @@ redraws `docs/accuracy.svg`; none of the data is committed. It also adds the rel
 250 MB; needs Java 17 or newer) is run on the holdout halves for comparison. The benchmark starts it as a server
 that only accepts connections from the same computer, and stops it when the run ends, fails or is interrupted.
 It uses the default setup, without the optional n-gram data (about 8 GB), which would improve its results.
-Missing LanguageTool is skipped.
+A run without it needs `WORDWARDEN_BENCHMARK_COMPARE=0`.
 
 ## Comparison with Harper on its own
 
@@ -76,8 +79,15 @@ workflow runs it on GitHub's Linux machine with the newest Harper and LanguageTo
 ## Metrics
 
 - **Spelling lists:** detected (flagged at all), top-1 and top-3 (the right word is the first / in the
-  first three suggestions). Pairs are split into `tune` and `holdout` by a stable hash of the right word, so
-  no word is tuned on in one half and scored in the other; tune rules on failures from `tune`, report `holdout`.
+  first three suggestions). Each misspelling is one row with every right word it has, split into `tune` and
+  `holdout` by a stable hash of the right word (`scripts/benchmark-split.mjs`).
+  A misspelling whose right words fall in both halves is left out, and so is one that Birkbeck and Wikipedia put in
+  different halves, so no word is tuned on in one half and scored in the other. Tune rules on failures from `tune`,
+  report `holdout`.
+- **Split version:** up to 1.6.4 each line of a list was split on its own, so 500 Birkbeck and 17 Wikipedia words were
+  in both halves. Scores of the two lists from before and after are not comparable: `docs/accuracy-history.json` keeps
+  the old rows, marks new ones with `splitVersion`, and the charts break those two lines where it changes. Raise
+  `SPLIT_VERSION` whenever the split changes.
 - **Tweets and typing slips:** the same three numbers, but each mistake is checked inside its whole
   sentence. Tweets: `train` and `dev` are tune, `test` is holdout. Typing slips: sentences are split by
   a stable hash of the sentence people were asked to type (many typed the same one); a typed word is a mistake
@@ -88,9 +98,11 @@ workflow runs it on GitHub's Linux machine with the newest Harper and LanguageTo
   another rule, not flagged). `holdoutMisses` is a fixed pseudo-random sample, not the first misses in the file.
 - **Quicker runs and fitting:** `WORDWARDEN_BENCHMARK_COMPARE=0` skips plain Harper and LanguageTool (Wordwarden
   alone takes about three minutes). `WORDWARDEN_BENCHMARK_RANK_CASES=<file>` writes every tune-half misspelling
-  with each candidate and its ranking signals, one JSON line each; the holdout halves are never written.
-  `node scripts/rank-weights.mjs <file>` fits the ranker's weights on it (`RANK_WEIGHTS` in
-  `src/engines/spelling-ranker.ts`, about a minute and a half).
+  with each candidate and its ranking signals, one JSON line each; the holdout halves are never written, nor is a
+  case that shares a word with one of them or with Holbrook. Everything is fitted on that file and nothing else, in
+  this order: `node scripts/edit-costs.mjs <file>`, then write the file again (the costs change the signals), then
+  `node scripts/chunk-slips.mjs <file>` (runs of letters people swap) and `node scripts/rank-weights.mjs <file>`
+  (`RANK_WEIGHTS` in `src/engines/spelling-ranker.ts`; needs Node 22.18 or newer, prints the weights to copy).
 - **Holbrook:** recall on tagged errors in context; spelling precision = spelling flags that land on a
   tagged error. Children's writing has many untagged grammar slips, so only spelling flags count.
 - **JFLEG clean text:** the human corrections should get almost no underlines. `flaggedSentencesPct` is
@@ -120,6 +132,30 @@ workflow runs it on GitHub's Linux machine with the newest Harper and LanguageTo
 - [ ] Badge shows checking → count / tick; clicking it opens the first suggestion.
 - [ ] Suggestion card near the bottom of the window opens above the word.
 - [ ] Turn the site off in the popup: underlines disappear without a reload.
+
+## Changes — 2026-12-15
+
+Holdout, correct word first (top three in brackets). "1.6.4" is that version scored with split version 2.
+
+| Benchmark | 1.6.4 | Now |
+|---|---|---|
+| Birkbeck | 45.2% (55.3%) | 53.6% (64.8%) |
+| Wikipedia | 92.0% (96.4%) | 94.4% (97.3%) |
+| Typing slips | 56.0% (60.8%) | 55.3% (61.3%) |
+| Tweets | 74.0% (80.1%) | 76.6% (82.7%) |
+| Holbrook | 32.8% (40.0%) | 34.2% (42.1%) |
+
+JFLEG holdout: fixes that help 70.3% → 72.2%, clean sentences flagged 5.5% → 5.2%.
+
+- **Runs of letters people swap** (`src/engines/chunk-slips.ts`, after Brill and Moore, 2000): "tion" typed as "shun"
+  is one common slip, not four rare ones. The weights are fitted with tables that did not see the case's right word.
+  Birkbeck tune 53.8% → 57.5%, Wikipedia tune 93.0% → 95.1%; typing slips tune 58.5% → 57.9% and tweets tune 79.2% →
+  78.4% (the change below included).
+- **Fitting data.** The edit costs were learned from tweets that share misspellings with the scored tweets, and the
+  word-list tune halves share some with Holbrook. Both are now left out of all fitting. Part of 1.6.4's tweet score
+  came from that overlap.
+- **Look-alike search** reads word lengths and frequencies from arrays and counts bits without a loop: same results,
+  and the ranker takes about a quarter less time than before the letter runs were added.
 
 ## Changes — 2026-11-20
 

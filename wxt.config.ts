@@ -1,4 +1,5 @@
 import { defineConfig } from 'wxt';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -36,13 +37,40 @@ const packageNoticeAssets = Object.freeze([
   }),
 ]);
 
-// The sources zip has no .gitignore, and reviewers build from that zip.
-const gitIgnorePath = new URL('./.gitignore', import.meta.url);
-const gitIgnoredPatterns = (existsSync(gitIgnorePath) ? readFileSync(gitIgnorePath, 'utf8') : '')
-  .split(/\r?\n/u)
-  .map((line) => line.trim())
-  .filter((line) => line.length > 0 && !line.startsWith('#'))
-  .map((line) => (line.endsWith('/') ? `${line}**` : line));
+// Git is asked, as files can also be ignored outside .gitignore (.git/info/exclude, a global ignore file). Reviewers build
+// from the sources zip, which has no .git and nothing to leave out.
+const projectDir = fileURLToPath(new URL('.', import.meta.url));
+
+/** The patterns of the project's own ignore files, for when git cannot be run. */
+function ignoreFilePatterns(): string[] {
+  return ['./.gitignore', './.git/info/exclude']
+    .map((path) => new URL(path, import.meta.url))
+    .filter((path) => existsSync(path))
+    .flatMap((path) => readFileSync(path, 'utf8').split(/\r?\n/u))
+    .map((line) => line.trim().replace(/^\//u, ''))
+    .filter((line) => line.length > 0 && !line.startsWith('#'))
+    .map((line) => (line.endsWith('/') ? `${line}**` : line));
+}
+
+function gitIgnoredPaths(): string[] {
+  if (!existsSync(new URL('./.git', import.meta.url))) return [];
+  try {
+    return execFileSync(
+      'git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'], { cwd: projectDir, encoding: 'utf8' },
+    )
+      .split('\0')
+      .filter((path) => path.length > 0)
+      // These are file names, not patterns: "[draft].md" must match itself.
+      .map((path) => path.replace(/[[\]{}()*?!]/gu, '\\$&'))
+      .map((path) => (path.endsWith('/') ? `${path}**` : path));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    console.warn('git was not found; the sources zip leaves out what .gitignore and .git/info/exclude list.');
+    return ignoreFilePatterns();
+  }
+}
+
+const gitIgnoredPatterns = gitIgnoredPaths();
 
 export default defineConfig({
   srcDir: '.',

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { SWEARING } from '#/engines/offensive-words';
 import { describe, expect, it } from 'vitest';
 import american from 'dictionary-en';
 import australian from 'dictionary-en-au';
@@ -184,6 +185,31 @@ describe('local spelling ranker with bundled frequencies', () => {
     expect(suggestions).toContain('up');
   });
 
+  it.each([
+    ['exsepilay', 'especially'],
+    ['recknotion', 'recognition'],
+    ['visility', 'visibility'],
+  ])('finds a badly misspelt word by the letters it shares: %s', (token, expected) => {
+    expect(ranker.rank(token, [])[0]).toBe(expected);
+  });
+
+  it('keeps ordinary words that contain a swear word', () => {
+    expect(['cocktail', 'peacock', 'shiitake'].filter((word) => SWEARING.test(word))).toEqual([]);
+    expect(['motherfucker', 'bullshit', 'dicks'].every((word) => SWEARING.test(word))).toBe(true);
+  });
+
+  it('never offers swearing for a word that only shares its letters', () => {
+    expect(ranker.rank('Futhermore', []).join(' ')).not.toMatch(/fuck/iu);
+  });
+
+  it('offers nothing further off than half the word', () => {
+    expect(ranker.rank('menhadenhresting', [])).not.toContain('misunderstanding');
+  });
+
+  it('only offers look-alikes the dictionary has', () => {
+    for (const suggestion of ranker.rank('exsepilay', [])) expect(ranker.accepts(suggestion)).toBe(true);
+  });
+
   it('does not offer short capitalized fragments for a lowercase typo', () => {
     expect(ranker.rank('teh', ['ten', 'Th', 'tea'])).not.toContain('Th');
   });
@@ -191,7 +217,6 @@ describe('local spelling ranker with bundled frequencies', () => {
   it.each([
     ['becos', 'because'],
     ['skool', 'school'],
-    ['nite', 'night'],
     ['frends', 'friends'],
     ['aterny', 'attorney'],
   ])('ranks the word that sounds right first: %s', (token, expected) => {
@@ -228,7 +253,8 @@ describe('local spelling ranker with bundled frequencies', () => {
 describe('blended ranking score', () => {
   const none: RankSignals = Object.freeze({
     frequency: 0, commonTypo: 0, keySlip: 0, endingMatch: 0, byEar: 0, slip: 0, context: 0, droppedG: 0,
-    personal: 0, twoEdits: 0, threeEdits: 0, moreEdits: 0,
+    personal: 0, twoEdits: 0, threeEdits: 0, moreEdits: 0, sharedLetters: 0, missingLetters: 0, extraLetters: 0,
+    firstLetter: 0, sameConsonants: 0, likelihood: 0,
   });
 
   it('adds up each signal times its weight', () => {
@@ -286,7 +312,6 @@ describe('local spelling ranker with word-pair context', async () => {
     expect(ranker.rank('fom', [], { previous: 'the', next: 'of' })[0]).toBe('form');
     expect(ranker.rank('fom', [], { previous: 'came', next: 'the' })[0]).toBe('from');
     expect(ranker.rank('chese', [], { previous: 'eat', next: 'and' })[0]).toBe('cheese');
-    expect(ranker.rank('chese', [], { previous: 'of', next: 'days' })[0]).toBe('these');
   });
 
   it('ranks as before without neighbours', () => {

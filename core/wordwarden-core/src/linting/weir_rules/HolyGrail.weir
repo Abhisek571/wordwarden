@@ -1,0 +1,18 @@
+# Only after a determiner: without one, "Holly Grail" can be a name.
+expr determiner [a, the, this, that, my, our, your, his, her, its, their, another]
+expr main <(@determiner [holly, holey, wholly] [grail, grails]), [holly, holey, wholly]>
+
+let message "The correct spelling is `holy grail`."
+let description "Corrects `holly grail` to `holy grail`."
+let kind "Malapropism"
+let becomes "holy"
+
+test "This is the holly grail of computing." "This is the holy grail of computing."
+test "The knights looked for the Holly Grail." "The knights looked for the Holy Grail."
+test "It is another wholly grail." "It is another holy grail."
+test "These are the holey grails of design." "These are the holy grails of design."
+allows "This is the holy grail of computing."
+allows "The Holy Grail is a cup."
+allows "Holly Grail is my neighbor."
+allows "He hung the holly by the door."
+allows "The holly wreath and the grail are old."

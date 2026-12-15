@@ -27,9 +27,9 @@ License 2.0 (see `NOTICE` and `LICENSE`).
   keeps them in one list with a small index, and reserves room for them once instead of growing the table.
 - Harper's rule for missing spaces ("insteadof") builds a prefix tree of the whole dictionary at start-up. The core
   looks each start of the word up in the dictionary instead, which finds the same words.
-- Harper caches its results for recent sentences, with an entry for every rule even when the rule found nothing.
-  The core stores only rules that found something, and hashes the rule settings once per check instead of once
-  per sentence.
+- Harper keeps the findings of its pattern rules for recent sentences and clauses, by their text. The core does not:
+  the tags on a clause's words depend on the text around it, and some rules read that text, so a clause could get
+  the findings it had in another text ("I need be able to …" with and without quotes).
 - For a word with no match within three edits, Harper searches four edits away with an automaton that takes about
   a second and 64 MB to build, and keeps it. The core compares the word with each dictionary word instead, using a
   bit-vector form of the same edit distance (about 8 ms for a lowercase word and 10 ms for a capitalised one), with
@@ -41,16 +41,24 @@ License 2.0 (see `NOTICE` and `LICENSE`).
   and in the same order of operations: on 807,762 words in WebAssembly its scores were the same as Burn's to the
   bit. Burn is no longer needed.
 - Harper tries each of its 743 pattern rules at every word. For 654 of them the core works out which words a match
-  can start with, and tries them only where one of those words is (`first_words_cover_every_match` checks on the
-  test texts that no match starts anywhere else).
+  can start with, and tries them only where one of those words is, looking each word of the text up once
+  (`first_words_cover_every_match` checks on the test texts that no match starts anywhere else). Without stored findings,
+  a check while typing takes about 1 ms more.
 - Spelling mistakes come with up to 48 suggestions instead of three, which Wordwarden's ranker sorts again with
   word frequency, typing slips and context. Case variants ("Polish", "polish") count once, and a word of six or more
   letters also gets words three edits away when some are two away ("beutifull" → "bountiful" as well as "beautiful").
 - A name's initials ("J. S. Bach"), which the document joins into one word each, are not flagged as spelling.
 - `RegularIrregulars` gave its fixes for a verb ("chose", "chosen") in random order; the core gives the simple past
-  first.
-- Fixes for three panics that also abort Harper 2.12.0: a text ending in "both" and a number, an upper-case
-  "THERE'S" before a plural, and a word over 255 letters in the edit distance.
+  first, and the past participle first after "have", "be" or "get" ("I have writed" → "written").
+- Fixes for four panics that also abort Harper 2.12.0: a text ending in "both" and a number, an upper-case
+  "THERE'S" before a plural, a word over 255 letters in the edit distance, and a word of 54,611 letters or more,
+  whose spelling automaton is too large for WebAssembly's memory. Spelling and SplitWords skip a word too long to be
+  near a dictionary word (or two), so a word of 50,000 letters takes milliseconds instead of seconds.
+- `add_words` and `set_rules` throw an error for anything but an array of strings or an object of true and false,
+  and leave the checker as it was. A bad word used to leave the checker unusable.
+- `IndefinitePronounHave` corrects "Everyone have a book." at the start of a statement ("Everyone have a seat." is
+  left alone), and `HolyGrail` corrects "the holly grail" (not "Holly Grail" on its own, which can be a name).
+  "doorframe" and "instinctually" are in the dictionary.
 - `checker.check` returns an insertion ("lot" + " of") as the whole replacement ("lot of"), so every fix replaces its
   span.
 - SpellCheck says when a word is another dialect's spelling ("`colour` is spelled this way in another variety of
@@ -60,12 +68,14 @@ License 2.0 (see `NOTICE` and `LICENSE`).
   dictionary curation, and the false-alarm fixes. Two commits are left out: 8612f3e1 (an internal rewrite of the
   pattern loop, which the first-words optimisation above relies on) and 2064305b (rule priorities between MassNouns
   and SplitWords, which Wordwarden settles in its own layer).
+- From Harper's changes after 2.12.0 (to 5a8c3561): the dictionary curation (without "Neo"), "strive" and "prebind"
+  as irregular verbs, BellowBelow, BareWithMe, ResponsibleFor and the new forms in BeckAndCall.
 - Four typo entries in the dictionary are corrected (preselect, soupçon, diachronic, bluefin), and "data center" and
   "data centre" have their dialects the right way round.
 - `add_words` rebuilds the rules when any spelling is new, not only when the word count grows: adding "wordwarden"
   after "Wordwarden" changes a spelling without adding a word.
 
-In Node, the core's memory, which never shrinks, is 39 MB after start-up instead of Harper's 161 MB, and 45 MB
+In Node, the core's memory, which never shrinks, is 38 MB after start-up instead of Harper's 161 MB, and 43 MB
 instead of 225 MB after checking 300 learner sentences. Start-up takes 0.4 s instead of 0.9 s, and checking 500
 words it has not seen about 20 ms instead of 60 ms. The engine file is 6.6 MB instead of 16.1 MB. Apart from the
 extra suggestions and the fixed order above, the core found the same as Harper 2.10.0 when it was made: on 5,002
