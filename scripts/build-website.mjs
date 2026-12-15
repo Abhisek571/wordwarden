@@ -3,6 +3,7 @@
 // docs/resources-latest.json, and rewrites the data block between the SITE DATA markers in the page.
 // Usage: node scripts/build-website.mjs [page]   (default website/index.html)
 import { readFileSync, writeFileSync } from 'node:fs';
+import { measuredReleases, releasePoints } from './release-points.mjs';
 
 const pagePath = process.argv[2] ?? 'website/index.html';
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -53,9 +54,10 @@ function stamps(releases) {
   return result.map(({ version, date, notes, fixes }) => [version, date, notes, fixes]);
 }
 
+const historyRows = readJson('docs/accuracy-history.json').rows;
 const site = {
   releases: stamps(parseChangelog(read('CHANGELOG.md'))),
-  history: readJson('docs/accuracy-history.json').rows,
+  history: { points: releasePoints(historyRows), releases: measuredReleases(historyRows) },
   accuracy: readJson('docs/accuracy-latest.json'),
   resources: readJson('docs/resources-latest.json'),
 };
@@ -68,4 +70,4 @@ const to = page.indexOf(end);
 if (from < 0 || to < from) throw new Error(`${pagePath} has no SITE DATA block.`);
 const block = `${start}\nconst SITE = ${JSON.stringify(site, null, 1)};\n`;
 writeFileSync(pagePath, page.slice(0, from) + block + page.slice(to));
-process.stdout.write(`Wrote ${pagePath}: ${site.releases.length} release stamps, ${site.history.length} measured releases, accuracy ${site.accuracy.version}, resources ${site.resources.version}.\n`);
+process.stdout.write(`Wrote ${pagePath}: ${site.releases.length} release stamps, ${site.history.releases.length} measured releases, accuracy ${site.accuracy.version}, resources ${site.resources.version}.\n`);

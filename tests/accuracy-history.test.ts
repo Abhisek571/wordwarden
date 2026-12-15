@@ -71,6 +71,14 @@ describe('accuracy history', () => {
     expect(lines.map(([, path]) => path?.match(/[ML]/gu)?.length).sort()).toEqual([2, 2, 3]);
   });
 
+  it('joins the lines through a release measured with both methods', () => {
+    const { svg } = draw([row('v1.0.0', 40), row('v1.1.0', 41), row('v1.1.0', 41.4, 2), row('v1.2.0', 50, 2)]);
+    expect(svg).not.toContain('split anew');
+    expect(changeOf(svg, 'Children and students (Birkbeck)')).toBe('+8.6');
+    const lines = [...svg.matchAll(/<path d="(M[^"]+)" fill="none" stroke="[^"]+" stroke-width="2.25"/gu)];
+    expect(lines.map(([, path]) => path?.match(/[ML]/gu)?.length)).toEqual([3, 3, 3]);
+  });
+
   it('compares again between two releases measured with the new method', () => {
     const { svg } = draw([row('v1.0.0', 40), row('v1.1.0', 50, 2), row('v1.2.0', 52, 2)]);
     expect(changeOf(svg, 'Children and students (Birkbeck)')).toBe('+2.0');

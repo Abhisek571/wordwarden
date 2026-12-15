@@ -86,8 +86,9 @@ workflow runs it on GitHub's Linux machine with the newest Harper and LanguageTo
   report `holdout`.
 - **Split version:** up to 1.6.4 each line of a list was split on its own, so 500 Birkbeck and 17 Wikipedia words were
   in both halves. Scores of the two lists from before and after are not comparable: `docs/accuracy-history.json` keeps
-  the old rows, marks new ones with `splitVersion`, and the charts break those two lines where it changes. Raise
-  `SPLIT_VERSION` whenever the split changes.
+  the old rows and marks new ones with `splitVersion`. Raise `SPLIT_VERSION` whenever the split changes, and add a
+  second row for the last release, scored with the new split: the charts join the lines through it, and break them
+  without it. 1.6.4 has both (Birkbeck 44.8% and 45.2%, Wikipedia 91.9% and 92.0%).
 - **Tweets and typing slips:** the same three numbers, but each mistake is checked inside its whole
   sentence. Tweets: `train` and `dev` are tune, `test` is holdout. Typing slips: sentences are split by
   a stable hash of the sentence people were asked to type (many typed the same one); a typed word is a mistake
