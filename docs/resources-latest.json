@@ -1,32 +1,32 @@
 {
-  "version": "1.6.5",
-  "date": "2026-12-15",
+  "version": "1.7.0",
+  "date": "2026-12-16",
   "machine": "GitHub's Linux machine (4 cores)",
   "words": 528,
   "tabs": 20,
   "wordwarden": {
-    "oneTabMb": 147,
-    "manyTabsMb": 201,
-    "startCpuS": 1.6,
-    "checkCpuMs": 37,
-    "checkMs": 27,
+    "oneTabMb": 149,
+    "manyTabsMb": 205,
+    "startCpuS": 1.8,
+    "checkCpuMs": 39,
+    "checkMs": 30,
     "diskMb": 14
   },
   "harper": {
     "version": "3.4.0",
-    "oneTabMb": 201,
-    "manyTabsMb": 419,
-    "startCpuS": 2.9,
-    "checkCpuMs": 145,
-    "checkMs": 126,
+    "oneTabMb": 203,
+    "manyTabsMb": 434,
+    "startCpuS": 3,
+    "checkCpuMs": 179,
+    "checkMs": 160,
     "diskMb": 20
   },
   "languageTool": {
     "version": "6.6",
-    "memoryMb": 696,
-    "startCpuS": 12,
-    "checkCpuMs": 337,
-    "checkMs": 131,
+    "memoryMb": 692,
+    "startCpuS": 13.7,
+    "checkCpuMs": 389,
+    "checkMs": 145,
     "diskMb": 386
   }
 }
