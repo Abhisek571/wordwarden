@@ -6,7 +6,10 @@ import {
   PAGE_STATUS_REQUEST, isRuntimeRequest, type Diagnostics, type RuntimeRequest, type RuntimeResponse,
   type SettingsPatch,
 } from '#/core/messages';
-import { MAX_SETTINGS_LIST_LENGTH, mergeSettings, parseSettings, type TypeCheckSettings } from '#/core/settings';
+import {
+  MAX_SETTINGS_LIST_LENGTH, SETTINGS_LIST_FIELDS, mergeSettings, parseSettings, withSite, type SettingsListField,
+  type TypeCheckSettings,
+} from '#/core/settings';
 import { createDiagnostics, isPageStatus, type PageStatus, type RecentError } from '#/core/diagnostics';
 import { createEngineService } from '#/engines/engine-service';
 
@@ -70,17 +73,17 @@ function isExtensionPage(sender: RequestSender): boolean {
   return sender.url.startsWith(browser.runtime.getURL('/'));
 }
 
-const LIST_FULL_ERRORS = Object.freeze({
+const LIST_FULL_ERRORS: Readonly<Record<SettingsListField, string>> = Object.freeze({
   dictionary: 'The dictionary is full. Remove some words in Settings to add more.',
   ignoredIssueHashes: 'The ignore list is full. Reset ignored suggestions in Settings to add more.',
   disabledSites: 'The list of turned-off websites is full. Turn some back on in Settings to add more.',
+  listedSites: 'The list of websites to check is full. Remove some in Settings to add more.',
+  disabledRules: 'The list of turned-off rules is full. Turn some back on in Settings to add more.',
 });
-type SettingsList = keyof typeof LIST_FULL_ERRORS;
-const SETTINGS_LISTS = Object.freeze(Object.keys(LIST_FULL_ERRORS) as SettingsList[]);
 
 // Checked before saving: parseSettings cuts a list that is too long, which would drop an entry without a word.
 function fullListError(patch: SettingsPatch): string | null {
-  const full = SETTINGS_LISTS.find((field) => (patch[field]?.length ?? 0) > MAX_SETTINGS_LIST_LENGTH);
+  const full = SETTINGS_LIST_FIELDS.find((field) => (patch[field]?.length ?? 0) > MAX_SETTINGS_LIST_LENGTH);
   return full === undefined ? null : LIST_FULL_ERRORS[full];
 }
 
@@ -116,7 +119,7 @@ export async function handleRequest(
       // A list changed in another tab since this one read it: apply only this tab's additions and removals to the
       // stored list, so neither tab's change is lost.
       const patch: Record<string, unknown> = { ...request.patch };
-      for (const field of SETTINGS_LISTS) {
+      for (const field of SETTINGS_LIST_FIELDS) {
         const base = request.base?.[field];
         const next = request.patch[field];
         if (next === undefined || base === undefined) continue;
@@ -135,14 +138,9 @@ export async function handleRequest(
   if (request.type === 'site:set-enabled') {
     return enqueueSettingsWrite(async () => {
       const current = await loadSettings();
-      const disabled = new Set(current.disabledSites);
-      const hostname = request.hostname.toLowerCase();
-      if (request.enabled) disabled.delete(hostname);
-      else disabled.add(hostname);
-      const patch = { disabledSites: [...disabled].sort() };
-      const error = fullListError(patch);
+      const settings = withSite(current, request.hostname, request.enabled);
+      const error = fullListError(settings);
       if (error !== null) return Object.freeze({ ok: false, error });
-      const settings = mergeSettings(current, patch);
       await saveSettings(settings);
       return Object.freeze({ ok: true, settings });
     });

@@ -21,6 +21,19 @@ Accuracy and performance charts are on the [website](https://abhisek571.github.i
   **Tools > Extension Manager** and choose **Add**, then restart LibreOffice. Settings are in
   **Tools > Options > Languages and Locales > Wordwarden**.
 
+## Settings
+
+Open **Settings** from the toolbar popup. Everything is optional; the standard choices suit most people.
+
+- **Checking:** dialect, which kinds of mistake to check, extra checks (Oxford comma, long sentences), and the rules
+  turned off with **Stop checking this** on a suggestion.
+- **Appearance & keyboard:** open suggestions on hover or click, the shortcut, the badge, underline colours (also for
+  colour blindness) and the fix animation.
+- **Dictionary & websites:** your own words, and whether to check every website except some or only the ones you list.
+- **Backup, support & privacy:** export and import, a diagnostic log, and deleting all stored data.
+
+The LibreOffice add-on has its own, smaller settings page.
+
 ## How it works
 
 - **Extension:** Manifest V3, built with [WXT](https://wxt.dev/) and React. A content script finds text

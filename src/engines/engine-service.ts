@@ -70,7 +70,7 @@ export function createEngineService(createEngine: () => WordwardenCore = createW
   async function lintWith(text: string, settings: TypeCheckSettings, retry: boolean): Promise<readonly WritingIssue[]> {
     const engine = await engineFor(settings);
     try {
-      return await engine.lint(text);
+      return await engine.lint(text, { choices: settings });
     } catch (error) {
       if (current?.engine === engine) current = null;
       await engine.dispose().catch(() => undefined);

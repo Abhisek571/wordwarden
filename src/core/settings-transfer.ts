@@ -57,11 +57,14 @@ export function parseSettingsImport(text: string, current: TypeCheckSettings): S
   }
   const settings = parseSettings(record.settings);
   const fileWords = (record.settings as Record<string, unknown>).dictionary;
+  const sites = settings.siteMode === 'listed'
+    ? plural(settings.listedSites.length, 'listed website')
+    : plural(settings.disabledSites.length, 'turned-off website');
   const dropped = Array.isArray(fileWords) ? fileWords.length - settings.dictionary.length : 0;
   return Object.freeze({
     settings,
     summary: `Replace your current settings with this file? It has ${plural(settings.dictionary.length, 'dictionary word')} ` +
-      `and ${plural(settings.disabledSites.length, 'turned-off website')}.` +
+      `and ${sites}.` +
       (dropped > 0 ? ` ${plural(dropped, 'word')} over the 10,000-word limit or the 80-character limit will be left out.` : ''),
   });
 }

@@ -1,4 +1,5 @@
-import type { EnglishDialect } from './types';
+import { isSafeHostname } from './hostname';
+import type { EnglishDialect, IssueCategory } from './types';
 
 /** Underline and badge colours: the standard palette, or one that stays distinct for colour-blind writers. */
 export type ColorVision = 'standard' | 'red-green' | 'blue-yellow' | 'custom';
@@ -8,6 +9,23 @@ export type FixEffect = 'waves' | 'sparkle' | 'off';
 
 /** Keys that apply option 1, 2 or 3 while a suggestion card is open. */
 export type ApplyShortcut = 'alt' | 'alt-shift' | 'off';
+
+/** Which kinds of mistake are looked for. */
+export type Checks = Readonly<Record<IssueCategory, boolean>>;
+
+/** Checks off for everyone until asked for: they flag a choice of style, not a mistake. */
+export type ExtraChecks = Readonly<{ oxfordComma: boolean; longSentences: boolean }>;
+
+/** The rule behind each extra check. */
+export const EXTRA_CHECK_RULES: ReadonlyMap<string, keyof ExtraChecks> = new Map([
+  ['OxfordComma', 'oxfordComma'], ['LongSentences', 'longSentences'],
+] as const);
+
+/** "all": every site but `disabledSites`. "listed": only `listedSites`. */
+export type SiteMode = 'all' | 'listed';
+
+/** Whether pointing at an underlined word opens its card, or only a click (or moving the cursor there) does. */
+export type OpenSuggestions = 'hover' | 'click';
 
 export type UnderlineLine = 'solid' | 'dashed' | 'dotted' | 'double';
 export type UnderlineMark = Readonly<{ color: string; line: UnderlineLine; thickness: number }>;
@@ -42,7 +60,22 @@ export type TypeCheckSettings = Readonly<{
   /** Counts today's typing speed and accuracy for the popup. */
   typingStats: boolean;
   fixEffect: FixEffect;
+  checks: Checks;
+  extraChecks: ExtraChecks;
+  /** Ids of the rules the writer turned off from a card. */
+  disabledRules: readonly string[];
+  siteMode: SiteMode;
+  listedSites: readonly string[];
+  /** The count in the corner of the field being checked. */
+  showBadge: boolean;
+  openSuggestions: OpenSuggestions;
 }>;
+
+/** The settings that are lists: two tabs changing one at once have their changes merged. */
+export const SETTINGS_LIST_FIELDS = Object.freeze([
+  'disabledSites', 'listedSites', 'disabledRules', 'dictionary', 'ignoredIssueHashes',
+] as const);
+export type SettingsListField = typeof SETTINGS_LIST_FIELDS[number];
 
 export const DEFAULT_SETTINGS: TypeCheckSettings = Object.freeze({
   enabled: true,
@@ -57,6 +90,13 @@ export const DEFAULT_SETTINGS: TypeCheckSettings = Object.freeze({
   ignoreCapitals: true,
   typingStats: true,
   fixEffect: 'waves',
+  checks: Object.freeze({ spelling: true, grammar: true, punctuation: true, capitalization: true, style: true }),
+  extraChecks: Object.freeze({ oxfordComma: false, longSentences: false }),
+  disabledRules: Object.freeze([]),
+  siteMode: 'all',
+  listedSites: Object.freeze([]),
+  showBadge: true,
+  openSuggestions: 'hover',
 });
 
 // Commonwealth English is written with British spelling, New Zealand's closest to Australia's. American spelling is
@@ -93,6 +133,37 @@ export function isApplyShortcut(value: unknown): value is ApplyShortcut {
   return value === 'alt' || value === 'alt-shift' || value === 'off';
 }
 
+export function isSiteMode(value: unknown): value is SiteMode {
+  return value === 'all' || value === 'listed';
+}
+
+export function isOpenSuggestions(value: unknown): value is OpenSuggestions {
+  return value === 'hover' || value === 'click';
+}
+
+type Switches = Readonly<Record<string, boolean>>;
+
+function hasSwitches(value: unknown, names: Switches): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.keys(names).every((name) => typeof (value as Record<string, unknown>)[name] === 'boolean');
+}
+
+export function isChecks(value: unknown): value is Checks {
+  return hasSwitches(value, DEFAULT_SETTINGS.checks);
+}
+
+export function isExtraChecks(value: unknown): value is ExtraChecks {
+  return hasSwitches(value, DEFAULT_SETTINGS.extraChecks);
+}
+
+/** The switches named in `defaults`, each as stored when it is true or false and as the default otherwise. */
+function parseSwitches<T extends Switches>(value: unknown, defaults: T): T {
+  const record = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+  return Object.freeze(Object.fromEntries(Object.entries(defaults).map(
+    ([name, standard]) => [name, typeof record[name] === 'boolean' ? record[name] : standard],
+  ))) as T;
+}
+
 function isUnderlineMark(value: unknown): value is UnderlineMark {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
@@ -118,7 +189,7 @@ function parseCustomUnderlines(value: unknown): CustomUnderlines {
   });
 }
 
-function isStringArray(value: unknown): value is readonly string[] {
+export function isStringArray(value: unknown): value is readonly string[] {
   return (
     Array.isArray(value) &&
     value.length <= MAX_SETTINGS_LIST_LENGTH &&
@@ -132,16 +203,19 @@ export function isTypeCheckSettings(value: unknown): value is TypeCheckSettings 
   return (
     typeof record.enabled === 'boolean' &&
     isDialect(record.dialect) &&
-    isStringArray(record.disabledSites) &&
-    isStringArray(record.dictionary) &&
-    isStringArray(record.ignoredIssueHashes) &&
+    SETTINGS_LIST_FIELDS.every((field) => isStringArray(record[field])) &&
     typeof record.googleDocsWarningDismissed === 'boolean' &&
     isColorVision(record.colorVision) &&
     isCustomUnderlines(record.customUnderlines) &&
     isApplyShortcut(record.applyShortcut) &&
     typeof record.ignoreCapitals === 'boolean' &&
     typeof record.typingStats === 'boolean' &&
-    isFixEffect(record.fixEffect)
+    isFixEffect(record.fixEffect) &&
+    isChecks(record.checks) &&
+    isExtraChecks(record.extraChecks) &&
+    isSiteMode(record.siteMode) &&
+    typeof record.showBadge === 'boolean' &&
+    isOpenSuggestions(record.openSuggestions)
   );
 }
 
@@ -151,7 +225,7 @@ export function isTypeCheckSettings(value: unknown): value is TypeCheckSettings 
  */
 export const MAX_DICTIONARY_WORD_LENGTH = 80;
 
-/** The most dictionary words, ignored suggestions or turned-off sites kept. */
+/** The most entries kept in any one list: dictionary words, ignored suggestions, sites or turned-off rules. */
 export const MAX_SETTINGS_LIST_LENGTH = 10_000;
 
 function stringArray(value: unknown): readonly string[] {
@@ -180,6 +254,13 @@ export function parseSettings(value: unknown): TypeCheckSettings {
     ignoreCapitals: typeof record.ignoreCapitals === 'boolean' ? record.ignoreCapitals : DEFAULT_SETTINGS.ignoreCapitals,
     typingStats: typeof record.typingStats === 'boolean' ? record.typingStats : DEFAULT_SETTINGS.typingStats,
     fixEffect: isFixEffect(record.fixEffect) ? record.fixEffect : DEFAULT_SETTINGS.fixEffect,
+    checks: parseSwitches(record.checks, DEFAULT_SETTINGS.checks),
+    extraChecks: parseSwitches(record.extraChecks, DEFAULT_SETTINGS.extraChecks),
+    disabledRules: stringArray(record.disabledRules),
+    siteMode: isSiteMode(record.siteMode) ? record.siteMode : DEFAULT_SETTINGS.siteMode,
+    listedSites: stringArray(record.listedSites),
+    showBadge: typeof record.showBadge === 'boolean' ? record.showBadge : DEFAULT_SETTINGS.showBadge,
+    openSuggestions: isOpenSuggestions(record.openSuggestions) ? record.openSuggestions : DEFAULT_SETTINGS.openSuggestions,
   });
 }
 
@@ -188,4 +269,53 @@ export function mergeSettings(
   patch: Partial<TypeCheckSettings>,
 ): TypeCheckSettings {
   return parseSettings({ ...current, ...patch });
+}
+
+/** The settings with one rule no longer checked. An extra check is switched off again rather than listed as a rule. */
+export function withRuleOff(settings: TypeCheckSettings, ruleId: string): TypeCheckSettings {
+  const extra = EXTRA_CHECK_RULES.get(ruleId);
+  if (extra !== undefined) return mergeSettings(settings, { extraChecks: { ...settings.extraChecks, [extra]: false } });
+  return mergeSettings(settings, { disabledRules: [...new Set([...settings.disabledRules, ruleId])].sort() });
+}
+
+// "www.example.com" and "example.com" are one site to a reader, whichever of them was typed or opened.
+function siteKey(hostname: string): string {
+  return hostname.toLowerCase().replace(/^www\./u, '');
+}
+
+/** The list that `siteMode` works with: the sites turned off, or the only ones checked. */
+export function activeSiteList(settings: TypeCheckSettings): 'disabledSites' | 'listedSites' {
+  return settings.siteMode === 'all' ? 'disabledSites' : 'listedSites';
+}
+
+/** Whether the site may be checked, leaving aside the switch that turns corrections off everywhere. */
+export function isSiteChecked(settings: TypeCheckSettings, hostname: string): boolean {
+  const key = siteKey(hostname);
+  const inList = settings[activeSiteList(settings)].some((site) => siteKey(site) === key);
+  return inList === (settings.siteMode === 'listed');
+}
+
+/** The settings with one site turned on or off in the list in use. */
+export function withSite(settings: TypeCheckSettings, hostname: string, checked: boolean): TypeCheckSettings {
+  if (isSiteChecked(settings, hostname) === checked) return settings;
+  const field = activeSiteList(settings);
+  const key = siteKey(hostname);
+  const others = settings[field].filter((site) => siteKey(site) !== key);
+  const listed = checked === (settings.siteMode === 'listed');
+  return Object.freeze({ ...settings, [field]: Object.freeze(listed ? [...others, hostname.toLowerCase()].sort() : others) });
+}
+
+/** The site in an address typed or pasted by the writer, or null when it is not a web address. */
+export function parseSiteEntry(entry: string): string | null {
+  const text = entry.trim();
+  // "example.com:8080" has no scheme, though it looks as if "example.com" were one.
+  const address = /^[a-z][a-z0-9+.-]*:(?!\d)/iu.test(text) ? text : `https://${text}`;
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  return isSafeHostname(url.hostname) ? url.hostname.toLowerCase() : null;
 }

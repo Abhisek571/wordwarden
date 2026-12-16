@@ -3,6 +3,21 @@
 Each release's section is also its release notes on GitHub. Accuracy and resource numbers are in the
 README charts; method in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
+## 1.7.0 — 2026-12-16
+
+- **Choose what is checked.** Spelling, grammar, punctuation, capital letters and style each have their own switch in
+  Settings.
+- **Turn off a single rule.** "Stop checking this" on a suggestion turns its rule off everywhere. Settings lists the
+  rules you turned off, by name, and turns them back on.
+- **Extra checks, off unless you want them:** the Oxford comma, and sentences of more than 40 words.
+- **Choose where to check.** Add websites by typing or pasting their addresses in Settings, or have only the websites
+  you list checked. "www.example.com" and "example.com" now count as the same website.
+- **A quieter look.** The badge in the text box can be hidden, and suggestions can open on a click only.
+- Settings are sorted into Checking, Appearance & keyboard, Dictionary & websites, and Backup, support & privacy.
+  "Advanced editing" is now called "Custom underlines". Nothing changes until you change it.
+- Clicking an underlined word keeps its suggestion open. Only hovering had opened it, so it closed when the pointer
+  moved away.
+
 ## 1.6.5 — 2026-12-16
 
 - **Better spelling suggestions.** Suggestions now weigh how many letters a word shares with what was typed, its

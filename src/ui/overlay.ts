@@ -1,5 +1,5 @@
 import { issueMatchesText } from '#/core/issue-ranges';
-import { UNDERLINE_KINDS, type ColorVision, type CustomUnderlines, type FixEffect } from '#/core/settings';
+import { UNDERLINE_KINDS, type ColorVision, type CustomUnderlines, type FixEffect, type OpenSuggestions } from '#/core/settings';
 import { pageZoom, visibleArea } from '#/editors/page-geometry';
 import type { EditorAdapter, IssueCategory, TextRange, WritingIssue } from '#/core/types';
 
@@ -7,6 +7,8 @@ export type OverlayActions = Readonly<{
   apply(issue: WritingIssue, replacement: string): void;
   ignoreAlways(issue: WritingIssue): void;
   addWord(issue: WritingIssue): void;
+  /** Stops checking the issue's rule everywhere. */
+  stopRule(issue: WritingIssue): void;
 }>;
 
 export type BadgeState = 'checking' | 'clear' | 'issues';
@@ -27,6 +29,8 @@ export type TypeCheckOverlay = Readonly<{
   hideStatus(): void;
   setColorVision(vision: ColorVision, custom: CustomUnderlines): void;
   setFixEffect(effect: FixEffect): void;
+  setBadgeShown(shown: boolean): void;
+  setOpenSuggestions(way: OpenSuggestions): void;
   destroy(): void;
 }>;
 
@@ -330,6 +334,8 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
   let optionButtons: HTMLButtonElement[] = [];
   let shortcutLabel: string | null = null;
   let fixEffect: FixEffect = 'waves';
+  let badgeShown = true;
+  let openSuggestions: OpenSuggestions = 'hover';
   let popoverElement: HTMLElement | null = null;
   let statusElement: HTMLElement | null = null;
   let statusTimer = 0;
@@ -499,6 +505,15 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     });
     secondary.append(ignoreAlways);
     if (issue.category === 'spelling') secondary.append(addWord);
+    // The misspelling rule is all of spelling, which has its own switch in Settings.
+    if (issue.ruleId !== 'SpellCheck') {
+      const stopRule = button('Stop checking this', 'link', 'stop-rule');
+      stopRule.addEventListener('click', () => {
+        actions.stopRule(issue);
+        closePopover();
+      });
+      secondary.append(stopRule);
+    }
     popover.addEventListener('pointerenter', cancelHoverClose);
     popover.addEventListener('pointerleave', scheduleHoverClose);
     popover.append(secondary);
@@ -562,6 +577,19 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
 
   function setFixEffect(effect: FixEffect): void {
     fixEffect = effect;
+  }
+
+  function setBadgeShown(shown: boolean): void {
+    badgeShown = shown;
+    if (!shown) hideBadge();
+  }
+
+  function setOpenSuggestions(way: OpenSuggestions): void {
+    if (way === openSuggestions) return;
+    openSuggestions = way;
+    hoveredIssueId = null;
+    cancelHoverClose();
+    if (!popoverPinned) closePopover();
   }
 
   function positionPopover(popover: HTMLElement, anchor: DOMRect): void {
@@ -673,6 +701,8 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
 
   // The underlines take no pointer events, so hovering is worked out from their boxes.
   function onPointerMove(event: PointerEvent): void {
+    // Cards opened by a click or the cursor are pinned, so the pointer has no say in closing them either.
+    if (openSuggestions === 'click') return;
     // The card opens right under the word, so the word's box can overlap the card's top. While the pointer is on
     // the card, the card's own enter/leave handling decides; leaving the word's box there must not close it.
     const card = popoverElement?.getBoundingClientRect();
@@ -759,6 +789,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
   }
 
   function showBadge(editorRect: DOMRect, state: BadgeState, count: number): void {
+    if (!badgeShown) return;
     if (badgeElement === null) {
       const badge = button('', 'badge', 'status-badge');
       // Keep focus (and the caret) in the editor when the badge is clicked.
@@ -867,6 +898,8 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     hideStatus,
     setColorVision,
     setFixEffect,
+    setBadgeShown,
+    setOpenSuggestions,
     destroy,
   });
 }

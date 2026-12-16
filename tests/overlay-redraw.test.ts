@@ -37,7 +37,7 @@ function overlayWithShadow(): { overlay: TypeCheckOverlay; marks: () => HTMLButt
     shadow = nativeAttachShadow.call(this, { ...init, mode: 'open' });
     return shadow;
   });
-  const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+  const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
   const marks = (): HTMLButtonElement[] =>
     Array.from((shadow as ShadowRoot | null)?.querySelectorAll<HTMLButtonElement>('[data-testid="issue-mark"]') ?? []);
   return { overlay, marks };

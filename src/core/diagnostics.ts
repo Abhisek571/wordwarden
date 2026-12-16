@@ -1,4 +1,5 @@
-import type { TypeCheckSettings } from './settings';
+import { isSafeHostname } from './hostname';
+import { isSiteChecked, isStringArray, type TypeCheckSettings } from './settings';
 import { GRAMMAR_RUNTIME } from './model-config';
 
 /** What the content script on the reporting tab knows. It never includes the page's text. */
@@ -30,6 +31,13 @@ export type Diagnostics = Readonly<{
     dictionaryWords: number;
     ignoredIssues: number;
     sitesTurnedOff: number;
+    checksOff: readonly string[];
+    extraChecksOn: readonly string[];
+    rulesOff: readonly string[];
+    siteMode: string;
+    sitesListed: number;
+    showBadge: boolean;
+    openSuggestions: string;
   }>;
   checker: Readonly<{ grammar: string; webAssembly: boolean }>;
   recentErrors: readonly RecentError[];
@@ -51,24 +59,6 @@ export const RECENT_ERROR_LIMIT = 10;
 const ERROR_MESSAGE_LENGTH = 160;
 const EDITORS = new Set(['textarea', 'input', 'rich text', 'none']);
 const CHECKER_STATES = new Set(['not started', 'starting', 'ready', 'failed']);
-
-export function isSafeHostname(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 254) return false;
-  // "example.org." is the same site as "example.org".
-  if (value.endsWith('.')) return value.length > 1 && isSafeHostname(value.slice(0, -1));
-  if (/^\[[0-9a-f:.]+\]$/iu.test(value)) return value.includes(':');
-  const labels = value.split('.');
-  if (labels.every((label) => /^\d+$/u.test(label))) {
-    return labels.length === 4 && labels.every((label) => Number(label) <= 255);
-  }
-  return labels.every(
-    (label) =>
-      label.length > 0 &&
-      label.length <= 63 &&
-      // Underscores are not allowed in domain names, but browsers open such hosts ("my_host.example").
-      /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/iu.test(label),
-  );
-}
 
 export function browserIdentity(userAgent: string): Readonly<{ name: string; version: string }> {
   const candidates = [
@@ -132,6 +122,10 @@ export function isPageStatus(value: unknown): value is PageStatus {
     Number.isInteger(record.underlines) && (record.underlines as number) >= 0;
 }
 
+function namesOf(switches: Readonly<Record<string, boolean>>, state: boolean): readonly string[] {
+  return Object.freeze(Object.keys(switches).filter((name) => switches[name] === state));
+}
+
 export function createDiagnostics(
   settings: TypeCheckSettings,
   environment: DiagnosticEnvironment,
@@ -149,7 +143,7 @@ export function createDiagnostics(
     browser: Object.freeze({ ...browser, os: environment.platformOs }),
     site: hostname === null ? null : Object.freeze({
       hostname,
-      on: settings.enabled && !settings.disabledSites.includes(hostname),
+      on: settings.enabled && isSiteChecked(settings, hostname),
       page: pageStatus,
     }),
     settings: Object.freeze({
@@ -163,6 +157,13 @@ export function createDiagnostics(
       dictionaryWords: settings.dictionary.length,
       ignoredIssues: settings.ignoredIssueHashes.length,
       sitesTurnedOff: settings.disabledSites.length,
+      checksOff: namesOf(settings.checks, false),
+      extraChecksOn: namesOf(settings.extraChecks, true),
+      rulesOff: settings.disabledRules,
+      siteMode: settings.siteMode,
+      sitesListed: settings.listedSites.length,
+      showBadge: settings.showBadge,
+      openSuggestions: settings.openSuggestions,
     }),
     checker: Object.freeze({
       grammar: GRAMMAR_RUNTIME.name,
@@ -201,6 +202,9 @@ export function isDiagnostics(value: unknown): value is Diagnostics {
     typeof settings.ignoreCapitals === 'boolean' &&
     typeof settings.typingStats === 'boolean' &&
     isCount(settings.dictionaryWords) && isCount(settings.ignoredIssues) && isCount(settings.sitesTurnedOff) &&
+    isStringArray(settings.checksOff) && isStringArray(settings.extraChecksOn) && isStringArray(settings.rulesOff) &&
+    typeof settings.siteMode === 'string' && isCount(settings.sitesListed) &&
+    typeof settings.showBadge === 'boolean' && typeof settings.openSuggestions === 'string' &&
     typeof checker?.grammar === 'string' && typeof checker.webAssembly === 'boolean' &&
     Array.isArray(record.recentErrors) && record.recentErrors.length <= RECENT_ERROR_LIMIT &&
     record.recentErrors.every(isRecentError)

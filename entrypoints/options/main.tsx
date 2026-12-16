@@ -4,28 +4,22 @@ import { browser } from 'wxt/browser';
 import type { EnglishDialect } from '#/core/types';
 import {
   DEFAULT_CUSTOM_UNDERLINES, MAX_DICTIONARY_WORD_LENGTH, MAX_SETTINGS_LIST_LENGTH, MAX_UNDERLINE_THICKNESS, parseSettings, MIN_UNDERLINE_THICKNESS, UNDERLINE_KINDS,
-  type ApplyShortcut, type ColorVision, type CustomUnderlines, type FixEffect, type TypeCheckSettings, type UnderlineLine, type UnderlineMark,
+  type ApplyShortcut, type ColorVision, type CustomUnderlines, type FixEffect, type OpenSuggestions, type TypeCheckSettings, type UnderlineLine, type UnderlineMark,
 } from '#/core/settings';
-import { isSafeHostname } from '#/core/diagnostics';
+import { isSafeHostname } from '#/core/hostname';
 import { runtimeRequest } from '#/ui/runtime';
 import { updateSettings } from '#/ui/settings-update';
 import {
   exportSettings, parseSettingsImport, withImportedWords, type SettingsImportPreview,
 } from '#/core/settings-transfer';
 import { BrandMark, CloseIcon } from '#/ui/brand';
+import { CheckingChoices, ToggleRow, WebsiteRules } from '#/ui/settings-cards';
 import '#/ui/app.css';
 
 const PROJECT_URL = 'https://github.com/Abhisek571/wordwarden';
 // The project's GitHub new-issue page. Setting it to null hides the action.
 const GITHUB_ISSUE_URL: string | null = `${PROJECT_URL}/issues/new`;
 const LICENSE_URL = 'https://www.gnu.org/licenses/gpl-3.0.html';
-
-function Toggle(props: Readonly<{ enabled: boolean; label: string; onToggle: () => void; disabled?: boolean }>): React.JSX.Element {
-  return (
-    <button className={`toggle ${props.enabled ? 'on' : ''}`} type="button" role="switch"
-      aria-checked={props.enabled} aria-label={props.label} onClick={props.onToggle} disabled={props.disabled} />
-  );
-}
 
 const UNDERLINE_LABELS = Object.freeze({ spelling: 'Spelling', grammar: 'Grammar', style: 'Style', fix: 'Applied fix' });
 // The fix mark is the short flash on a word after a suggestion is applied; it has a colour and thickness only.
@@ -45,7 +39,7 @@ function clampChannel(value: string): number {
   return Number.isNaN(number) ? 0 : Math.min(255, Math.max(0, number));
 }
 
-/** Advanced editing: the writer's own colour, line and thickness for each kind of underline. */
+/** Custom underlines: the writer's own colour, line and thickness for each kind of underline. */
 function UnderlineEditor(props: Readonly<{
   value: CustomUnderlines;
   active: boolean;
@@ -68,7 +62,7 @@ function UnderlineEditor(props: Readonly<{
 
   return (
     <details className="card underline-editor" open={props.active}>
-      <summary><h3>Advanced editing</h3><p className="muted">Set your own colour, line and thickness for each underline, and the colour of the fix animation.</p></summary>
+      <summary><h3>Custom underlines</h3><p className="muted">Set your own colour, line and thickness for each underline, and the colour of the fix animation.</p></summary>
       <div className="underline-rows">
         {EDITOR_KINDS.map((kind) => {
           const mark = draft[kind];
@@ -250,6 +244,15 @@ function Options(): React.JSX.Element {
     }
   }
 
+  async function saveAndReport(next: TypeCheckSettings): Promise<boolean> {
+    try {
+      return await save(next);
+    } catch (error) {
+      reportError(error);
+      return false;
+    }
+  }
+
   async function generateReport(): Promise<void> {
     const response = await runtimeRequest(Object.freeze({
       type: 'diagnostics:get',
@@ -352,60 +355,66 @@ function Options(): React.JSX.Element {
 
       <div className="settings-layout" inert={reportOpen}>
         <nav className="settings-nav" aria-label="Settings sections">
-          <a href="#general">General</a>
+          <a href="#checking">Checking</a>
+          <a href="#appearance">Appearance &amp; keyboard</a>
           <a href="#dictionary-sites">Dictionary &amp; websites</a>
-          <a href="#advanced">Advanced</a>
-          <a href="#support">Support &amp; privacy</a>
+          <a href="#support">Backup, support &amp; privacy</a>
         </nav>
 
         <div className="settings-content">
-          <section id="general" className="settings-section" aria-labelledby="general-heading">
-            <div className="section-heading"><h2 id="general-heading">General</h2><p>Core spelling and grammar behaviour.</p></div>
-            <div className="card setting-row">
-              <div><h3>Spelling and grammar corrections</h3><p className="muted">Show local suggestions in supported text fields.</p></div>
-              <Toggle enabled={settings.enabled} label="Spelling and grammar corrections" disabled={saving}
-                onToggle={() => void save({ ...settings, enabled: !settings.enabled }).catch(reportError)} />
-            </div>
+          <section id="checking" className="settings-section" aria-labelledby="checking-heading">
+            <div className="section-heading"><h2 id="checking-heading">Checking</h2><p>What Wordwarden looks for in your writing.</p></div>
+            <ToggleRow label="Spelling and grammar corrections" hint="Show local suggestions in supported text fields."
+              enabled={settings.enabled} disabled={saving} onToggle={() => void saveAndReport({ ...settings, enabled: !settings.enabled })} />
             <div className="card stack">
               <div><h3>Language</h3><p className="muted">Choose the English spelling and grammar dialect.</p></div>
               <label>Dialect
                 <select value={settings.dialect} data-testid="dialect" disabled={saving}
-                  onChange={(event) => void save({ ...settings, dialect: event.target.value as EnglishDialect }).catch(reportError)}>
+                  onChange={(event) => void saveAndReport({ ...settings, dialect: event.target.value as EnglishDialect })}>
                   <option value="american">American English</option><option value="british">British English</option>
                   <option value="australian">Australian English</option><option value="canadian">Canadian English</option>
                 </select>
               </label>
             </div>
-            <div className="card setting-row">
-              <div><h3>Typing stats</h3><p className="muted">Show today's typing speed and accuracy in the toolbar popup. Only counts are kept, never your writing.</p></div>
-              <Toggle enabled={settings.typingStats} label="Typing stats" disabled={saving}
-                onToggle={() => void save({ ...settings, typingStats: !settings.typingStats }).catch(reportError)} />
-            </div>
-            <div className="card setting-row">
-              <div><h3>Ignore words in CAPITALS</h3><p className="muted">Skip acronyms and names such as SDE or FOMOD. Typos typed in caps lock are skipped too.</p></div>
-              <Toggle enabled={settings.ignoreCapitals} label="Ignore words in CAPITALS" disabled={saving}
-                onToggle={() => void save({ ...settings, ignoreCapitals: !settings.ignoreCapitals }).catch(reportError)} />
+            <CheckingChoices settings={settings} saving={saving} onSave={saveAndReport} />
+            <ToggleRow label="Ignore words in CAPITALS" hint="Skip acronyms and names such as SDE or FOMOD. Typos typed in caps lock are skipped too."
+              enabled={settings.ignoreCapitals} disabled={saving} onToggle={() => void saveAndReport({ ...settings, ignoreCapitals: !settings.ignoreCapitals })} />
+          </section>
+
+          <section id="appearance" className="settings-section" aria-labelledby="appearance-heading">
+            <div className="section-heading"><h2 id="appearance-heading">Appearance &amp; keyboard</h2><p>How suggestions look, open and are applied.</p></div>
+            <div className="card stack">
+              <div><h3>Opening suggestions</h3><p className="muted">Moving your cursor into an underlined word always opens its suggestion.</p></div>
+              <label>Open suggestions on
+                <select value={settings.openSuggestions} data-testid="open-suggestions" disabled={saving}
+                  onChange={(event) => void saveAndReport({ ...settings, openSuggestions: event.target.value as OpenSuggestions })}>
+                  <option value="hover">Hover or click</option>
+                  <option value="click">Click only</option>
+                </select>
+              </label>
             </div>
             <div className="card stack">
               <div><h3>Keyboard</h3><p className="muted">Apply option 1, 2 or 3 of an open suggestion without the mouse. The suggestion opens when your cursor is in a marked word.</p></div>
               <label>Apply a suggestion with
                 <select value={settings.applyShortcut} data-testid="apply-shortcut" disabled={saving}
-                  onChange={(event) => void save({ ...settings, applyShortcut: event.target.value as ApplyShortcut }).catch(reportError)}>
+                  onChange={(event) => void saveAndReport({ ...settings, applyShortcut: event.target.value as ApplyShortcut })}>
                   <option value="alt">Alt + 1, 2 or 3</option>
                   <option value="alt-shift">Alt + Shift + 1, 2 or 3</option>
                   <option value="off">Off</option>
                 </select>
               </label>
             </div>
+            <ToggleRow label="Badge in the text box" hint="The small count in the corner of the box you are writing in."
+              enabled={settings.showBadge} disabled={saving} onToggle={() => void saveAndReport({ ...settings, showBadge: !settings.showBadge })} />
             <div className="card stack">
               <div><h3>Colour vision</h3><p className="muted">Use underline colours that stay easy to tell apart with colour blindness.</p></div>
               <label>Underline colours
                 <select value={settings.colorVision} data-testid="color-vision" disabled={saving}
-                  onChange={(event) => void save({ ...settings, colorVision: event.target.value as ColorVision }).catch(reportError)}>
+                  onChange={(event) => void saveAndReport({ ...settings, colorVision: event.target.value as ColorVision })}>
                   <option value="standard">Standard</option>
                   <option value="red-green">Red–green colour blindness (protanopia, deuteranopia)</option>
                   <option value="blue-yellow">Blue–yellow colour blindness (tritanopia)</option>
-                  <option value="custom">Custom (set in Advanced editing below)</option>
+                  <option value="custom">Custom (set in Custom underlines below)</option>
                 </select>
               </label>
               {settings.colorVision === 'custom' ? null : (
@@ -414,24 +423,26 @@ function Options(): React.JSX.Element {
                 </p>
               )}
             </div>
+            <UnderlineEditor value={settings.customUnderlines} active={settings.colorVision === 'custom'} disabled={saving}
+              onApply={(customUnderlines) => void saveAndReport({ ...settings, colorVision: 'custom', customUnderlines })} />
             <div className="card stack">
               <div><h3>Fix animation</h3><p className="muted">What shows on a word for a moment after you apply a suggestion.</p></div>
               <label>Animation
                 <select value={settings.fixEffect} data-testid="fix-effect" disabled={saving}
-                  onChange={(event) => void save({ ...settings, fixEffect: event.target.value as FixEffect }).catch(reportError)}>
+                  onChange={(event) => void saveAndReport({ ...settings, fixEffect: event.target.value as FixEffect })}>
                   <option value="waves">Green waves (standard)</option>
                   <option value="sparkle">Sparkle</option>
                   <option value="off">Off</option>
                 </select>
               </label>
             </div>
-            <UnderlineEditor value={settings.customUnderlines} active={settings.colorVision === 'custom'} disabled={saving}
-              onApply={(customUnderlines) => void save({ ...settings, colorVision: 'custom', customUnderlines }).catch(reportError)} />
+            <ToggleRow label="Typing stats" hint="Show today's typing speed and accuracy in the toolbar popup. Only counts are kept, never your writing."
+              enabled={settings.typingStats} disabled={saving} onToggle={() => void saveAndReport({ ...settings, typingStats: !settings.typingStats })} />
           </section>
 
           <section id="dictionary-sites" className="settings-section" aria-labelledby="dictionary-sites-heading">
             <div className="section-heading"><h2 id="dictionary-sites-heading">Dictionary &amp; websites</h2>
-              <p>Manage personal words and sites where Wordwarden is disabled.</p></div>
+              <p>Your own words, and where Wordwarden checks.</p></div>
             <div className="card">
               <h3>Personal dictionary</h3><p className="muted">{settings.dictionary.length} word{settings.dictionary.length === 1 ? '' : 's'} stored locally.</p>
               <div className="input-row spaced"><input type="text" value={newWord} data-testid="dictionary-word" disabled={saving}
@@ -442,33 +453,22 @@ function Options(): React.JSX.Element {
               {settings.dictionary.length === 0 ? <p className="empty-state">No personal words added.</p> : dictionaryWords.length === 0 ? <p className="empty-state">No matching personal words.</p> : null}
               <ul className="chips" aria-label="Personal dictionary words">{dictionaryWords.map((word) => (
                 <li className="chip" key={word}>{word}<button type="button" disabled={saving} aria-label={`Remove ${word}`}
-                  onClick={() => void save({ ...settings, dictionary: settings.dictionary.filter((item) => item !== word) }).catch(reportError)}><CloseIcon /></button></li>
+                  onClick={() => void saveAndReport({ ...settings, dictionary: settings.dictionary.filter((item) => item !== word) })}><CloseIcon /></button></li>
               ))}</ul>
             </div>
-            <div className="card">
-              <h3>Disabled websites</h3><p className="muted">Re-enable websites disabled from the popup.</p>
-              {settings.disabledSites.length === 0 ? <p className="empty-state">No disabled websites.</p> : null}
-              <ul className="chips" aria-label="Disabled websites">{settings.disabledSites.map((site) => (
-                <li className="chip" key={site}>{site}<button type="button" disabled={saving} aria-label={`Enable ${site}`}
-                  onClick={() => void save({ ...settings, disabledSites: settings.disabledSites.filter((item) => item !== site) }).catch(reportError)}><CloseIcon /></button></li>
-              ))}</ul>
-            </div>
+            <WebsiteRules settings={settings} saving={saving} onSave={saveAndReport} onError={(text) => showMessage(text, true)} />
           </section>
 
-          <section id="advanced" className="settings-section" aria-labelledby="advanced-heading">
-            <div className="section-heading"><h2 id="advanced-heading">Advanced</h2><p>Back up your settings or move them to another browser.</p></div>
+          <section id="support" className="settings-section" aria-labelledby="support-heading">
+            <div className="section-heading"><h2 id="support-heading">Backup, support &amp; privacy</h2><p>Move your settings, report a problem, or clear what is stored here.</p></div>
             <div className="card">
-              <div className="setting-row"><div><h3>Export and import settings</h3><p className="muted">The file holds all your settings, including your dictionary and turned-off websites. Import also accepts a plain word list, one word per line.</p></div>
+              <div className="setting-row"><div><h3>Export and import settings</h3><p className="muted">The file holds all your settings, including your dictionary and website lists. Import also accepts a plain word list, one word per line.</p></div>
                 <div className="button-row"><button className="secondary" type="button" onClick={downloadSettings}>Export</button>
                   <label className="secondary">Import<input data-testid="settings-import" type="file" accept=".json,.txt,application/json,text/plain" disabled={saving} onChange={(event) => { void importSettingsFile(event.currentTarget.files?.[0]).catch(reportError); event.currentTarget.value = ''; }} /></label></div></div>
               {importPreview !== null ? <div className="warning"><p>{importPreview.summary}</p>
                 <button className="primary" type="button" disabled={saving} onClick={() => void save(importPreview.addWords === undefined ? importPreview.settings : withImportedWords(currentSettings, importPreview.addWords)).then((saved) => { if (saved) setImportPreview(null); }).catch(reportError)}>Confirm import</button>
                 <button className="secondary" type="button" disabled={saving} onClick={() => setImportPreview(null)}>Cancel</button></div> : null}
             </div>
-          </section>
-
-          <section id="support" className="settings-section" aria-labelledby="support-heading">
-            <div className="section-heading"><h2 id="support-heading">Support &amp; privacy</h2><p>Prepare a privacy-safe report or clear local extension data.</p></div>
             <div className="card support-card">
               <div className="setting-row"><div><h3>Report an issue</h3>
                 <p className="muted">For broken websites, extension errors, incorrect behaviour, and browser compatibility problems.</p></div>
@@ -476,7 +476,7 @@ function Options(): React.JSX.Element {
                   onClick={(event) => openReport(event.currentTarget)}>Report issue</button></div>
             </div>
             <div className="card setting-row"><div><h3>Reset ignored suggestions</h3><p className="muted">Shows previously ignored suggestions again without changing other settings.</p></div>
-              <button className="secondary" type="button" disabled={saving || settings.ignoredIssueHashes.length === 0} onClick={() => { if (window.confirm('Reset ignored suggestions?')) void save({ ...settings, ignoredIssueHashes: [] }).catch(reportError); }}>Reset ignored suggestions</button></div>
+              <button className="secondary" type="button" disabled={saving || settings.ignoredIssueHashes.length === 0} onClick={() => { if (window.confirm('Reset ignored suggestions?')) void saveAndReport({ ...settings, ignoredIssueHashes: [] }); }}>Reset ignored suggestions</button></div>
             <div className="card danger-zone setting-row"><div><h3>Delete all local data</h3><p className="muted">Clears settings, dictionary, and ignored issues.</p></div>
               <button className="danger" type="button" disabled={saving} onClick={() => { if (!window.confirm('Delete all Wordwarden local data?')) return;
                 void runtimeRequest(Object.freeze({ type: 'data:clear' })).then((response) => { if (!response.ok) throw new Error(response.error); window.location.reload(); }).catch(reportError);

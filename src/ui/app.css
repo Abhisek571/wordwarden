@@ -133,6 +133,7 @@ label.secondary input[type="file"] { position: absolute; inset: 0; opacity: 0; c
 .settings-header > p { font-size: 15px; }
 .settings-page h3 { font-size: 16px; }
 .settings-page .muted, .settings-page .empty-state { font-size: 14px; }
+.settings-page .choice h4 { font-size: 15px; }
 .settings-page label { font-size: 13px; }
 .settings-page select, .settings-page input[type="text"], .settings-page input[type="search"] { min-height: 40px; font-size: 15px; }
 .settings-page .primary, .settings-page .secondary, .settings-page .danger { min-height: 40px; font-size: 14px; }
@@ -154,6 +155,8 @@ label.secondary input[type="file"] { position: absolute; inset: 0; opacity: 0; c
 .settings-section .danger-zone { border-bottom-color: var(--hair); }
 .danger-zone h3 { color: var(--danger); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.choice { padding-top: 12px; border-top: 1px solid var(--hair); }
+.choice h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
 .spaced { margin-top: 12px; }
 .empty-state { margin: 12px 0 0; color: var(--ink-2); font-size: 12px; }
 ul.chips { padding: 0; list-style: none; }
@@ -187,6 +190,7 @@ textarea { width: 100%; resize: vertical; border: 1px solid var(--hair); border-
   .settings-nav { position: static; display: flex; flex-wrap: wrap; margin-left: -8px; }
   .settings-nav a { margin: 0; padding: 8px; }
   .setting-row { align-items: flex-start; flex-wrap: wrap; }
+  .setting-row:has(> .toggle) { flex-wrap: nowrap; }
   .input-row, .input-row.spaced:has(input[type="search"]) { grid-template-columns: 1fr; }
   .settings-message { padding-inline: 16px; }
 }

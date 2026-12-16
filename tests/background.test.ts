@@ -249,6 +249,28 @@ describe('background settings writes', () => {
     expect(stored).toEqual({ ...DEFAULT_SETTINGS, enabled: false, disabledSites: ['example.com'] });
   });
 
+  it('adds and removes a site in the list of websites to check when only those are checked', async () => {
+    let stored: TypeCheckSettings = { ...DEFAULT_SETTINGS, siteMode: 'listed', disabledSites: ['kept.example'] };
+    storage.loadSettings.mockImplementation(async () => stored);
+    storage.saveSettings.mockImplementation(async (settings) => { stored = settings; });
+    const { handleRequest } = await import('../entrypoints/background');
+    await handleRequest({ type: 'site:set-enabled', hostname: 'Example.com', enabled: true });
+    expect(stored).toMatchObject({ listedSites: ['example.com'], disabledSites: ['kept.example'] });
+    await handleRequest({ type: 'site:set-enabled', hostname: 'example.com', enabled: false });
+    expect(stored).toMatchObject({ listedSites: [], disabledSites: ['kept.example'] });
+  });
+
+  it('keeps rules turned off in two tabs at once', async () => {
+    let stored: TypeCheckSettings = DEFAULT_SETTINGS;
+    storage.loadSettings.mockImplementation(async () => stored);
+    storage.saveSettings.mockImplementation(async (settings) => { stored = settings; });
+    const { handleRequest } = await import('../entrypoints/background');
+    for (const rule of ['AnA', 'RepeatedWords']) {
+      await handleRequest({ type: 'settings:update', patch: { disabledRules: [rule] }, base: { disabledRules: [] } });
+    }
+    expect(stored.disabledRules).toEqual(['AnA', 'RepeatedWords']);
+  });
+
   it('keeps reported errors and asks the reporting tab how checking went', async () => {
     storage.loadSettings.mockResolvedValue(DEFAULT_SETTINGS);
     storage.recordRecentError.mockResolvedValue(undefined);

@@ -770,3 +770,87 @@ test('tells screen readers about the suggestion under the cursor', async () => {
   expect(outerHTML).toContain('wrods');
   await page.close();
 });
+
+test('follows every choice of what to check, where, and how suggestions show', async () => {
+  if (context === null) throw new Error('Extension browser context did not start.');
+  const settings = await context.newPage();
+  await settings.goto(`chrome-extension://${loadedExtensionId()}/options.html`);
+  const flip = async (name: string): Promise<void> => {
+    const toggle = settings.getByRole('switch', { name, exact: true });
+    const before = await toggle.getAttribute('aria-checked');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true');
+    await expect(toggle).toBeEnabled();
+  };
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await page.goto('http://127.0.0.1:4173');
+  const editor = page.locator('#editor');
+  await editor.fill('Teh shop sold a apple, pear and plum.');
+  const marks = async (): Promise<number> => (await shadowNodes(cdp, 'issue-mark')).length;
+  const card = async (): Promise<number> => (await shadowNodes(cdp, 'issue-popover')).length;
+  await expect.poll(marks, { timeout: 10_000 }).toBe(2);
+
+  await flip('Spelling');
+  await expect.poll(marks, { timeout: 10_000 }).toBe(1);
+
+  // "Click only": pointing at the word does nothing, clicking in it opens the card.
+  await settings.getByTestId('open-suggestions').selectOption('click');
+  await expect(settings.getByTestId('open-suggestions')).toBeEnabled();
+  await page.bringToFront();
+  const [mark] = await shadowNodes(cdp, 'issue-mark');
+  if (mark === undefined) throw new Error('The grammar mistake has no underline.');
+  const quad = (await cdp.send('DOM.getBoxModel', { nodeId: mark.nodeId })).model.border;
+  const word = [((quad[0] ?? 0) + (quad[2] ?? 0)) / 2, ((quad[1] ?? 0) + (quad[5] ?? 0)) / 2] as const;
+  await page.mouse.move(...word);
+  await page.waitForTimeout(600); // Longer than a hover needs; absence must persist.
+  expect(await card()).toBe(0);
+  await page.mouse.click(...word);
+  await expect.poll(card).toBe(1);
+
+  // "Stop checking this" turns the rule off here, and Settings turns it back on.
+  const [stop] = await shadowNodes(cdp, 'stop-rule');
+  if (stop === undefined) throw new Error('The card has no "Stop checking this".');
+  await clickShadowNode(page, cdp, stop);
+  await expect.poll(marks, { timeout: 10_000 }).toBe(0);
+  await settings.bringToFront();
+  await settings.getByRole('button', { name: 'Turn back on: “a” or “an”' }).click();
+  await expect.poll(marks, { timeout: 10_000 }).toBe(1);
+
+  await flip('Oxford comma');
+  await expect.poll(marks, { timeout: 10_000 }).toBe(2);
+  await flip('Oxford comma');
+  await expect.poll(marks, { timeout: 10_000 }).toBe(1);
+
+  await flip('Badge in the text box');
+  await expect.poll(async () => (await shadowNodes(cdp, 'status-badge')).length).toBe(0);
+  expect(await marks()).toBe(1);
+
+  // Only listed sites: this one goes quiet until it is added.
+  await settings.getByTestId('site-mode').selectOption('listed');
+  await expect.poll(marks, { timeout: 10_000 }).toBe(0);
+  await settings.getByTestId('site-entry').fill('http://127.0.0.1:4173/page');
+  await settings.getByTestId('add-site').click();
+  await expect(settings.getByRole('button', { name: 'Stop checking 127.0.0.1' })).toBeVisible();
+  await page.bringToFront();
+  await editor.fill('This is a apple.');
+  await expect.poll(marks, { timeout: 10_000 }).toBe(1);
+
+  // An editor in a frame without an address belongs to the page that wrote it.
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.id = 'blank';
+    document.body.append(frame);
+    frame.contentDocument?.body.append(Object.assign(frame.contentDocument.createElement('textarea'), { id: 'inner' }));
+  });
+  const before = await marks();
+  await page.frameLocator('#blank').locator('#inner').fill('This is a apple.');
+  await expect.poll(marks, { timeout: 10_000 }).toBeGreaterThan(before);
+
+  settings.on('dialog', (dialog) => void dialog.accept());
+  await settings.locator('.danger-zone').getByRole('button').click();
+  await expect(settings.getByTestId('site-mode')).toHaveValue('all');
+  await page.close();
+  await settings.close();
+});

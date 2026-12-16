@@ -16,6 +16,13 @@ describe('settings transfer', () => {
     expect(preview.summary).toBe('Replace your current settings with this file? It has 1 dictionary word and 2 turned-off websites.');
   });
 
+  it('counts the listed websites when only those are checked', () => {
+    const listed = { ...saved, siteMode: 'listed' as const, listedSites: ['one.example'] };
+    const preview = parseSettingsImport(exportSettings(listed), DEFAULT_SETTINGS);
+    expect(preview.settings).toEqual(listed);
+    expect(preview.summary).toContain('and 1 listed website.');
+  });
+
   it('merges a plain word list into the current dictionary and keeps everything else', () => {
     const preview = parseSettingsImport('Harper\nwordwarden\n', saved);
     expect(preview.settings).toEqual({ ...saved, dictionary: ['Harper', 'Wordwarden'] });

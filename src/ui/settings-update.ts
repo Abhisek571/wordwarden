@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { isRuntimeResponse, type SettingsConflictBase, type SettingsPatch } from '#/core/messages';
-import type { TypeCheckSettings } from '#/core/settings';
+import { SETTINGS_LIST_FIELDS, type TypeCheckSettings } from '#/core/settings';
 
 function valuesEqual(left: unknown, right: unknown): boolean {
   if (Array.isArray(left) && Array.isArray(right)) {
@@ -19,7 +19,7 @@ function changedFields(current: TypeCheckSettings, next: TypeCheckSettings): Set
 
 function conflictBases(current: TypeCheckSettings, patch: SettingsPatch): SettingsConflictBase | undefined {
   const base: Record<string, readonly string[]> = {};
-  for (const field of ['disabledSites', 'dictionary', 'ignoredIssueHashes'] as const) {
+  for (const field of SETTINGS_LIST_FIELDS) {
     if (patch[field] !== undefined) base[field] = current[field];
   }
   return Object.keys(base).length === 0 ? undefined : base as SettingsConflictBase;

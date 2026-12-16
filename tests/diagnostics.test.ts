@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addRecentError, browserIdentity, createDiagnostics, isDiagnostics, isSafeHostname, sanitizeErrorMessage,
+  addRecentError, browserIdentity, createDiagnostics, isDiagnostics, sanitizeErrorMessage,
 } from '#/core/diagnostics';
+import { isSafeHostname, pageHostname } from '#/core/hostname';
 import { DEFAULT_SETTINGS } from '#/core/settings';
 
 const page = Object.freeze({
@@ -62,6 +63,20 @@ describe('diagnostics', () => {
     expect(serialized).not.toContain(environment.userAgent);
   });
 
+  it('says what is not checked, without naming listed sites', () => {
+    const diagnostics = createDiagnostics({
+      ...DEFAULT_SETTINGS, checks: { ...DEFAULT_SETTINGS.checks, style: false }, extraChecks: { oxfordComma: true, longSentences: false },
+      disabledRules: ['AnA'], siteMode: 'listed', listedSites: ['private.example'], showBadge: false, openSuggestions: 'click',
+    }, environment);
+    expect(diagnostics.settings).toMatchObject({
+      checksOff: ['style'], extraChecksOn: ['oxfordComma'], rulesOff: ['AnA'],
+      siteMode: 'listed', sitesListed: 1, showBadge: false, openSuggestions: 'click',
+    });
+    expect(diagnostics.site?.on).toBe(false);
+    expect(isDiagnostics(diagnostics)).toBe(true);
+    expect(JSON.stringify(diagnostics)).not.toContain('private.example');
+  });
+
   it('accepts hostnames but rejects URLs and path data', () => {
     expect(isSafeHostname('docs.example.com')).toBe(true);
     expect(isSafeHostname('localhost')).toBe(true);
@@ -76,6 +91,15 @@ describe('diagnostics', () => {
     expect(isSafeHostname('my_host.example')).toBe(true);
     expect(isSafeHostname('example.org.')).toBe(true);
     expect(isSafeHostname('.')).toBe(false);
+  });
+});
+
+describe('the site a frame belongs to', () => {
+  it('is its own, or that of the page that wrote it when it has no address', () => {
+    expect(pageHostname({ hostname: 'example.com' }, 'https://example.com')).toBe('example.com');
+    // An editor in an about:blank frame, such as TinyMCE's.
+    expect(pageHostname({ hostname: '' }, 'https://example.com')).toBe('example.com');
+    expect(pageHostname({ hostname: '' }, 'null')).toBe('');
   });
 });
 

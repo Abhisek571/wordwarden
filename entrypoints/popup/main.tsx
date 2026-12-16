@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
-import type { TypeCheckSettings } from '#/core/settings';
+import { isSiteChecked, type TypeCheckSettings } from '#/core/settings';
 import { loadTypingStats } from '#/core/storage';
 import { accuracyPercent, wordsPerMinute, type TypingStats } from '#/core/typing-stats';
-import { isSafeHostname } from '#/core/diagnostics';
+import { isSafeHostname } from '#/core/hostname';
 import { runtimeRequest } from '#/ui/runtime';
 import { updateSettings } from '#/ui/settings-update';
 import { BrandMark } from '#/ui/brand';
@@ -138,7 +138,7 @@ function Popup(): React.JSX.Element {
     setHasError(false);
     setMessage('Saving…');
     try {
-      const enabled = settings.disabledSites.includes(hostname);
+      const enabled = !isSiteChecked(settings, hostname);
       const response = await runtimeRequest(
         Object.freeze({ type: 'site:set-enabled', hostname, enabled }),
       );
@@ -187,14 +187,16 @@ function Popup(): React.JSX.Element {
     );
   }
 
-  const siteEnabled = hostname !== null && !settings.disabledSites.includes(hostname);
+  const siteEnabled = hostname !== null && isSiteChecked(settings, hostname);
   const siteControlDisabled = hostname === null || !settings.enabled || isSaving;
   const pageStatus = hostname === null
     ? 'This website is browser-restricted or unsupported.'
     : !settings.enabled
       ? 'Off everywhere. Turn on Corrections to check this site.'
       : !siteEnabled
-        ? 'Off on this site.'
+        ? settings.siteMode === 'listed'
+          ? 'Only websites you list are checked. Turn this on to add the site.'
+          : 'Off on this site.'
         : isLimitedSite(hostname)
           ? 'Known issue: this site draws its own editor, so Wordwarden cannot read or fix its text.'
           : 'Checking text boxes on this site.';

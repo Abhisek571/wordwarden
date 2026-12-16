@@ -7,10 +7,13 @@ import {
 } from '#/core/messages';
 import type { PageStatus } from '#/core/diagnostics';
 import { createEditorEffectQueue } from '#/core/effect-queue';
+import { pageHostname } from '#/core/hostname';
 import { issueMatchesText, rebaseIssuesAfterReplacement } from '#/core/issue-ranges';
 import {
-  MAX_DICTIONARY_WORD_LENGTH, MAX_SETTINGS_LIST_LENGTH, mergeSettings, parseSettings, type TypeCheckSettings,
+  MAX_DICTIONARY_WORD_LENGTH, MAX_SETTINGS_LIST_LENGTH, isSiteChecked, mergeSettings, parseSettings, withRuleOff,
+  type TypeCheckSettings,
 } from '#/core/settings';
+import { ruleName } from '#/core/rule-names';
 import type { EditorAdapter, EditorSnapshot, WritingIssue } from '#/core/types';
 import { caretOffset, createEditorAdapter } from '#/editors/editor-adapter';
 import { isCapitalsWord } from '#/core/popular-vocabulary';
@@ -34,7 +37,10 @@ const TYPED_MISTAKE_SLACK = 2;
 const UNFINISHED_TEXT_RULES = new Set(['SentenceEndingPunctuation']);
 
 function writingConfigurationKey(settings: TypeCheckSettings): string {
-  return JSON.stringify([settings.dialect, [...settings.dictionary].sort(), settings.ignoreCapitals]);
+  return JSON.stringify([
+    settings.dialect, [...settings.dictionary].sort(), settings.ignoreCapitals, settings.checks, settings.extraChecks,
+    [...settings.disabledRules].sort(),
+  ]);
 }
 
 const CARET_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
@@ -87,9 +93,9 @@ export async function startTypeCheck(context: Readonly<{
     }
     let settings = response.settings;
     let ignoredIssueHashes = new Set(settings.ignoredIssueHashes);
+    const hostname = pageHostname(location, window.origin);
     const isAvailable = (): boolean =>
-      options.alwaysEnabled === true ||
-      (settings.enabled && !settings.disabledSites.includes(location.hostname));
+      options.alwaysEnabled === true || (settings.enabled && isSiteChecked(settings, hostname));
 
     let activeAdapter: EditorAdapter | null = null;
     let revision = 0;
@@ -270,11 +276,25 @@ export async function startTypeCheck(context: Readonly<{
             overlay.showStatus(`Could not add word: ${errorText(error)}`);
           });
         },
+        stopRule: (issue: WritingIssue): void => {
+          void persistSettings(withRuleOff(settings, issue.ruleId))
+            .then(() => overlay.showStatus(`Turned off: ${ruleName(issue.ruleId)}. Turn it back on in Settings.`))
+            .catch((error: unknown) => {
+              reportError(`Could not turn off the rule: ${errorText(error)}`);
+              overlay.showStatus(`Could not turn off the rule: ${errorText(error)}`);
+            });
+        },
       }),
     );
-    overlay.setColorVision(settings.colorVision, settings.customUnderlines);
-    overlay.setApplyShortcut(shortcutLabel(settings.applyShortcut));
-    overlay.setFixEffect(settings.fixEffect);
+    showChoices(settings);
+
+    function showChoices(next: TypeCheckSettings): void {
+      overlay.setColorVision(next.colorVision, next.customUnderlines);
+      overlay.setApplyShortcut(shortcutLabel(next.applyShortcut));
+      overlay.setFixEffect(next.fixEffect);
+      overlay.setBadgeShown(next.showBadge);
+      overlay.setOpenSuggestions(next.openSuggestions);
+    }
 
     // Whether the field may still be read and written. A page can turn it into a password or payment field, or lock it,
     // between a check being asked for and its turn; everything about it is then dropped.
@@ -313,9 +333,7 @@ export async function startTypeCheck(context: Readonly<{
 
     function applySettings(next: TypeCheckSettings): Promise<void> {
       settings = next;
-      overlay.setColorVision(next.colorVision, next.customUnderlines);
-      overlay.setApplyShortcut(shortcutLabel(next.applyShortcut));
-      overlay.setFixEffect(next.fixEffect);
+      showChoices(next);
       ignoredIssueHashes = new Set(next.ignoredIssueHashes);
       const nextConfiguration = writingConfigurationKey(next);
       if (nextConfiguration === activeWritingConfiguration) return Promise.resolve();
@@ -589,13 +607,20 @@ export async function startTypeCheck(context: Readonly<{
     function followCaret(event: Event): void {
       if (activeAdapter === null || editorFromEvent(event) !== activeAdapter.element) return;
       if (event instanceof KeyboardEvent && !CARET_KEYS.has(event.key)) return;
-      overlay.followCaret(caretOffset(activeAdapter.element));
+      showCardAtCaret();
     }
 
-    // A click inside a selection moves the caret only after the mouse is released, so read it a moment later.
+    function showCardAtCaret(): void {
+      if (activeAdapter !== null) overlay.followCaret(caretOffset(activeAdapter.element));
+    }
+
+    // A click inside a selection moves the caret only after the mouse is released, so it is read a moment later. The
+    // field clicked is read now: the event no longer knows it once it is over.
     function followClick(event: Event): void {
+      const clicked = editorFromEvent(event);
+      if (clicked === null || clicked !== activeAdapter?.element) return;
       window.setTimeout(() => {
-        if (!invalidated) followCaret(event);
+        if (!invalidated && activeAdapter?.element === clicked) showCardAtCaret();
       }, 0);
     }
 

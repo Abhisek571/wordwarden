@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CUSTOM_UNDERLINES } from '#/core/settings';
+import { DEFAULT_CUSTOM_UNDERLINES, DEFAULT_SETTINGS, type TypeCheckSettings } from '#/core/settings';
 
 const runtimeRequest = vi.hoisted(() => vi.fn());
 const updateSettings = vi.hoisted(() => vi.fn());
@@ -37,7 +37,7 @@ describe('options settings UI', () => {
     runtimeRequest
       .mockRejectedValueOnce(new Error('Storage unavailable'))
       .mockResolvedValue({ ok: true, settings: {
-        enabled: true, dialect: 'american', disabledSites: [], dictionary: [], ignoredIssueHashes: [], googleDocsWarningDismissed: false, colorVision: 'standard', customUnderlines: DEFAULT_CUSTOM_UNDERLINES, applyShortcut: 'alt', ignoreCapitals: true,
+        ...DEFAULT_SETTINGS, dialect: 'american' as const,
       } });
 
     await renderOptions();
@@ -53,7 +53,7 @@ describe('options settings UI', () => {
 
   it('saves custom underline colours typed as RGB numbers', async () => {
     const stored = {
-      enabled: true, dialect: 'american', disabledSites: [], dictionary: [], ignoredIssueHashes: [], googleDocsWarningDismissed: false, colorVision: 'standard', customUnderlines: DEFAULT_CUSTOM_UNDERLINES, applyShortcut: 'alt', ignoreCapitals: true,
+      ...DEFAULT_SETTINGS, dialect: 'american' as const,
     };
     runtimeRequest.mockResolvedValue({ ok: true, settings: stored });
     updateSettings.mockImplementation(async (_current, next) => next);
@@ -77,7 +77,7 @@ describe('options settings UI', () => {
 
   it('keeps an added dictionary word after a failed save', async () => {
     runtimeRequest.mockResolvedValue({ ok: true, settings: {
-      enabled: true, dialect: 'american', disabledSites: [], dictionary: [], ignoredIssueHashes: [], googleDocsWarningDismissed: false, colorVision: 'standard', customUnderlines: DEFAULT_CUSTOM_UNDERLINES, applyShortcut: 'alt', ignoreCapitals: true,
+      ...DEFAULT_SETTINGS, dialect: 'american' as const,
     } });
     updateSettings.mockRejectedValue(new Error('Save failed'));
     await renderOptions();
@@ -93,7 +93,7 @@ describe('options settings UI', () => {
 
   it('clears an actionable import preview when a later import fails', async () => {
     runtimeRequest.mockResolvedValue({ ok: true, settings: {
-      enabled: true, dialect: 'american', disabledSites: [], dictionary: [], ignoredIssueHashes: [], googleDocsWarningDismissed: false, colorVision: 'standard', customUnderlines: DEFAULT_CUSTOM_UNDERLINES, applyShortcut: 'alt', ignoreCapitals: true,
+      ...DEFAULT_SETTINGS, dialect: 'american' as const,
     } });
     await renderOptions();
     await waitFor(() => expect(document.querySelector('[data-testid="settings-import"]')).not.toBeNull());
@@ -114,7 +114,7 @@ describe('options settings UI', () => {
 
   it('locks dictionary actions while a save is pending', async () => {
     const settings = {
-      enabled: true, dialect: 'american' as const, disabledSites: [], dictionary: [], ignoredIssueHashes: [], googleDocsWarningDismissed: false, colorVision: 'standard', customUnderlines: DEFAULT_CUSTOM_UNDERLINES, applyShortcut: 'alt', ignoreCapitals: true,
+      ...DEFAULT_SETTINGS, dialect: 'american' as const,
     };
     runtimeRequest.mockResolvedValue({ ok: true, settings });
     let finishSave!: (saved: Omit<typeof settings, 'dictionary'> & { dictionary: string[] }) => void;
@@ -140,7 +140,7 @@ describe('options settings UI', () => {
 
   it('offers one Report issue button and a hint in the dictionary field', async () => {
     runtimeRequest.mockResolvedValue({ ok: true, settings: {
-      enabled: true, dialect: 'american', disabledSites: [], dictionary: [], ignoredIssueHashes: [], googleDocsWarningDismissed: false, colorVision: 'standard', customUnderlines: DEFAULT_CUSTOM_UNDERLINES, applyShortcut: 'alt', ignoreCapitals: true,
+      ...DEFAULT_SETTINGS, dialect: 'american' as const,
     } });
     await renderOptions();
     await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe('Settings'));
@@ -153,7 +153,7 @@ describe('options settings UI', () => {
 
   it('focuses the report modal, makes its background inert, and restores its opener after Escape', async () => {
     runtimeRequest.mockResolvedValue({ ok: true, settings: {
-      enabled: true, dialect: 'american', disabledSites: [], dictionary: [], ignoredIssueHashes: [], googleDocsWarningDismissed: false, colorVision: 'standard', customUnderlines: DEFAULT_CUSTOM_UNDERLINES, applyShortcut: 'alt', ignoreCapitals: true,
+      ...DEFAULT_SETTINGS, dialect: 'american' as const,
     } });
     await renderOptions();
     await waitFor(() => expect(document.querySelector('h1')?.textContent).toBe('Settings'));
@@ -175,5 +175,100 @@ describe('options settings UI', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+});
+
+describe('choosing what is checked and where', () => {
+  async function openWith(settings: Partial<TypeCheckSettings>): Promise<void> {
+    runtimeRequest.mockResolvedValue({ ok: true, settings: { ...DEFAULT_SETTINGS, ...settings } });
+    updateSettings.mockImplementation(async (_current, next) => next);
+    await renderOptions();
+    await waitFor(() => expect(document.querySelector('#checking')).not.toBeNull());
+  }
+  function control<T extends HTMLElement>(selector: string): T {
+    const element = document.querySelector<T>(selector);
+    if (element === null) throw new Error(`Missing: ${selector}`);
+    return element;
+  }
+  async function saved(times = 1): Promise<TypeCheckSettings> {
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(times));
+    const [, next] = updateSettings.mock.calls[times - 1] as [unknown, TypeCheckSettings];
+    return next;
+  }
+  function type(input: HTMLInputElement, value: string): void {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function pick(select: HTMLSelectElement, value: string): void {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  it('switches one kind of mistake off and keeps the rest', async () => {
+    await openWith({});
+    control('[role="switch"][aria-label="Punctuation"]').click();
+    expect((await saved()).checks).toEqual({ ...DEFAULT_SETTINGS.checks, punctuation: false });
+  });
+
+  it('locks the kinds of mistake while corrections are off everywhere', async () => {
+    await openWith({ enabled: false });
+    expect(control<HTMLButtonElement>('[role="switch"][aria-label="Grammar"]').disabled).toBe(true);
+  });
+
+  it('switches an extra check on', async () => {
+    await openWith({});
+    const toggle = control('[role="switch"][aria-label="Long sentences"]');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    toggle.click();
+    expect((await saved()).extraChecks).toEqual({ oxfordComma: false, longSentences: true });
+  });
+
+  it('lists turned-off rules by name and turns one back on', async () => {
+    await openWith({ disabledRules: ['AnA', 'RepeatedWords'] });
+    expect(control('[aria-label="Rules you turned off"]').textContent).toContain('Repeated words');
+    control('[aria-label="Turn back on: Repeated words"]').click();
+    expect((await saved()).disabledRules).toEqual(['AnA']);
+  });
+
+  it('adds typed and pasted websites to the list in use', async () => {
+    await openWith({ siteMode: 'listed', disabledSites: ['kept.example'] });
+    type(control('[data-testid="site-entry"]'), 'https://Mail.example.com/inbox, notes.example');
+    control('[data-testid="add-site"]').click();
+    expect(await saved()).toMatchObject({ listedSites: ['mail.example.com', 'notes.example'], disabledSites: ['kept.example'] });
+    await waitFor(() => expect(control<HTMLInputElement>('[data-testid="site-entry"]').value).toBe(''));
+  });
+
+  it('turns a typed website off when every site is checked', async () => {
+    await openWith({});
+    type(control('[data-testid="site-entry"]'), 'example.com');
+    control('[data-testid="add-site"]').click();
+    expect((await saved()).disabledSites).toEqual(['example.com']);
+  });
+
+  it('says which entry is not a website, and saves nothing', async () => {
+    await openWith({});
+    type(control('[data-testid="site-entry"]'), 'example.com a..b');
+    control('[data-testid="add-site"]').click();
+    await waitFor(() => expect(document.body.textContent).toContain('“a..b” is not a website address.'));
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('changes where to check, the badge and how suggestions open', async () => {
+    await openWith({});
+    pick(control('[data-testid="site-mode"]'), 'listed');
+    expect((await saved()).siteMode).toBe('listed');
+    await waitFor(() => expect(document.body.textContent).toContain('No websites listed, so nothing is checked yet.'));
+    pick(control('[data-testid="open-suggestions"]'), 'click');
+    expect((await saved(2)).openSuggestions).toBe('click');
+    await waitFor(() => expect(control<HTMLButtonElement>('[role="switch"][aria-label="Badge in the text box"]').disabled).toBe(false));
+    control('[role="switch"][aria-label="Badge in the text box"]').click();
+    expect((await saved(3)).showBadge).toBe(false);
+  });
+
+  it('links to every section it has', async () => {
+    await openWith({});
+    const links = [...document.querySelectorAll('.settings-nav a')].map((link) => link.getAttribute('href')?.slice(1));
+    expect(links).toEqual([...document.querySelectorAll('.settings-section')].map((section) => section.id));
+    expect(links).toContain('support');
   });
 });

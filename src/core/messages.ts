@@ -1,8 +1,9 @@
 import {
-  MAX_SETTINGS_LIST_LENGTH, isApplyShortcut, isColorVision, isCustomUnderlines, isDialect, isFixEffect,
-  isTypeCheckSettings, type TypeCheckSettings,
+  SETTINGS_LIST_FIELDS, isApplyShortcut, isChecks, isColorVision, isCustomUnderlines, isDialect, isExtraChecks, isFixEffect,
+  isOpenSuggestions, isSiteMode, isStringArray, isTypeCheckSettings, type SettingsListField, type TypeCheckSettings,
 } from './settings';
-import { isDiagnostics, isSafeHostname, type Diagnostics } from './diagnostics';
+import { isDiagnostics, type Diagnostics } from './diagnostics';
+import { isSafeHostname } from './hostname';
 import { isTypingStatsDelta, type TypingStatsDelta } from './typing-stats';
 import type { WritingIssue } from './types';
 export type { Diagnostics } from './diagnostics';
@@ -12,69 +13,40 @@ export const PAGE_STATUS_REQUEST = 'page:status';
 const MAX_ERROR_REPORT_LENGTH = 1000;
 
 export type SettingsPatch = Readonly<Partial<TypeCheckSettings>>;
-export type SettingsConflictBase = Readonly<Partial<Pick<
-  TypeCheckSettings,
-  'disabledSites' | 'dictionary' | 'ignoredIssueHashes'
->>>;
+export type SettingsConflictBase = Readonly<Partial<Pick<TypeCheckSettings, SettingsListField>>>;
 
-const SETTINGS_PATCH_FIELDS = new Set<keyof TypeCheckSettings>([
-  'enabled',
-  'dialect',
-  'colorVision',
-  'customUnderlines',
-  'applyShortcut',
-  'ignoreCapitals',
-  'typingStats',
-  'fixEffect',
-  'disabledSites',
-  'dictionary',
-  'ignoredIssueHashes',
-  'googleDocsWarningDismissed',
-]);
+const isBoolean = (value: unknown): boolean => typeof value === 'boolean';
 
-const SETTINGS_CONFLICT_BASE_FIELDS = new Set<keyof SettingsConflictBase>([
-  'disabledSites',
-  'dictionary',
-  'ignoredIssueHashes',
-]);
+// One entry per setting, so a new setting cannot be left out.
+const SETTINGS_PATCH_CHECKS: ReadonlyMap<string, (value: unknown) => boolean> = new Map(Object.entries({
+  enabled: isBoolean,
+  dialect: isDialect,
+  colorVision: isColorVision,
+  customUnderlines: isCustomUnderlines,
+  applyShortcut: isApplyShortcut,
+  ignoreCapitals: isBoolean,
+  typingStats: isBoolean,
+  fixEffect: isFixEffect,
+  googleDocsWarningDismissed: isBoolean,
+  checks: isChecks,
+  extraChecks: isExtraChecks,
+  siteMode: isSiteMode,
+  showBadge: isBoolean,
+  openSuggestions: isOpenSuggestions,
+  disabledSites: isStringArray,
+  listedSites: isStringArray,
+  disabledRules: isStringArray,
+  dictionary: isStringArray,
+  ignoredIssueHashes: isStringArray,
+} satisfies Record<keyof TypeCheckSettings, (value: unknown) => boolean>));
 
-function isStringArray(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.length <= MAX_SETTINGS_LIST_LENGTH && value.every((item) => typeof item === 'string');
-}
+const SETTINGS_CONFLICT_BASE_FIELDS: ReadonlySet<string> = new Set(SETTINGS_LIST_FIELDS);
 
 export function isSettingsPatch(value: unknown): value is SettingsPatch {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const patch = value as Record<string, unknown>;
   const fields = Object.keys(patch);
-  if (fields.length === 0 || fields.some((field) => !SETTINGS_PATCH_FIELDS.has(field as keyof TypeCheckSettings))) {
-    return false;
-  }
-  return fields.every((field) => {
-    const fieldValue = patch[field];
-    switch (field) {
-      case 'enabled':
-      case 'googleDocsWarningDismissed':
-      case 'ignoreCapitals':
-      case 'typingStats':
-        return typeof fieldValue === 'boolean';
-      case 'dialect':
-        return isDialect(fieldValue);
-      case 'colorVision':
-        return isColorVision(fieldValue);
-      case 'customUnderlines':
-        return isCustomUnderlines(fieldValue);
-      case 'applyShortcut':
-        return isApplyShortcut(fieldValue);
-      case 'fixEffect':
-        return isFixEffect(fieldValue);
-      case 'disabledSites':
-      case 'dictionary':
-      case 'ignoredIssueHashes':
-        return isStringArray(fieldValue);
-      default:
-        return false;
-    }
-  });
+  return fields.length > 0 && fields.every((field) => SETTINGS_PATCH_CHECKS.get(field)?.(patch[field]) === true);
 }
 
 function isSettingsConflictBase(value: unknown): value is SettingsConflictBase {
@@ -82,7 +54,7 @@ function isSettingsConflictBase(value: unknown): value is SettingsConflictBase {
   const base = value as Record<string, unknown>;
   const fields = Object.keys(base);
   return fields.length > 0 && fields.every((field) =>
-    SETTINGS_CONFLICT_BASE_FIELDS.has(field as keyof SettingsConflictBase) && isStringArray(base[field]),
+    SETTINGS_CONFLICT_BASE_FIELDS.has(field) && isStringArray(base[field]),
   );
 }
 

@@ -4,7 +4,9 @@ import type { EnglishDialect, IssueCategory, WritingIssue } from '#/core/types';
 import { issueHash } from '#/core/hash';
 import { excludeIssuesOverlappingSpelling, resolveOverlappingIssues } from '#/core/issue-ranges';
 import { isPopularVocabularyWord, mergePopularVocabulary } from '#/core/popular-vocabulary';
+import { EXTRA_CHECK_RULES, type TypeCheckSettings } from '#/core/settings';
 import { supplementGrammarIssues } from '#/engines/grammar-rules';
+import { findLongSentences } from '#/engines/long-sentences';
 import { createAnalysisSections, rebaseSectionRange, startsInSection, type AnalysisSection } from '#/engines/text-sections';
 import {
   areNeighbourKeys,
@@ -23,11 +25,15 @@ export type WordwardenCore = Readonly<{
   dispose(): Promise<void>;
 }>;
 
+/** What the writer chose to have checked. */
+export type WritingChoices = Pick<TypeCheckSettings, 'checks' | 'extraChecks' | 'disabledRules'>;
+
 /**
  * `wordsOnly`: the text is a word looked up on its own (LibreOffice's spelling check), not a sentence, so a fix keeps
  * the word's own case instead of taking a capital at the start of a sentence.
+ * `choices`: left out, every kind of mistake is checked and no extra check is.
  */
-export type LintOptions = Readonly<{ wordsOnly?: boolean }>;
+export type LintOptions = Readonly<{ wordsOnly?: boolean; choices?: WritingChoices }>;
 
 /**
  * Allows automated checks to provide the same packaged runtime assets from a
@@ -178,6 +184,19 @@ const MUTED_CORE_RULES: Readonly<Record<string, boolean>> = Object.freeze({
   Regionalisms: false,
   WouldNeverHave: false,
 });
+
+// Whether an issue counts, or only stands in the way of a fix: a misspelling is kept for now even when spelling is off,
+// since a grammar fix built on a word that is not one is a guess (see `isWantedKind`).
+function isWantedRule(issue: WritingIssue, choices: WritingChoices | undefined): boolean {
+  if (choices === undefined) return true;
+  if (choices.disabledRules.includes(issue.ruleId)) return false;
+  return issue.category === 'spelling' || isWantedKind(issue, choices);
+}
+
+// An extra check was asked for by name, so it shows even when style suggestions are off.
+function isWantedKind(issue: WritingIssue, choices: WritingChoices | undefined): boolean {
+  return choices === undefined || choices.checks[issue.category] || EXTRA_CHECK_RULES.has(issue.ruleId);
+}
 
 // The core can return "AN" for "A apple"; a single capital means sentence case, not shouting.
 function matchShoutedCase(original: string, replacement: string): string {
@@ -361,6 +380,7 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
   let ownWords = new Set<string>();
   // Most recently used last.
   const sectionCache = new Map<string, readonly WritingIssue[]>();
+  let oxfordComma = false;
   // Changes whenever the words or the engine change, so findings from before are not cached after.
   let generation = 0;
 
@@ -433,6 +453,15 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
     checker = nextChecker;
     checkerRun = nextRun;
     spellingRanker = nextRanker;
+    oxfordComma = false;
+  }
+
+  // The core is told only when the choice changes: what it found before no longer holds then.
+  function setOxfordComma(activeChecker: Checker, wanted: boolean): void {
+    if (wanted === oxfordComma) return;
+    forgetFindings();
+    guarded(() => activeChecker.set_rules({ ...MUTED_CORE_RULES, OxfordComma: wanted }));
+    oxfordComma = wanted;
   }
 
   // Popular vocabulary is already known, and a word is added only once, as `mergePopularVocabulary` does in `setup`.
@@ -487,6 +516,8 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
 
   async function lintComposed(text: string, options: LintOptions): Promise<readonly WritingIssue[]> {
     const { checker: activeChecker, spellingRanker: activeSpellingRanker } = readyChecker();
+    const { choices } = options;
+    setOxfordComma(activeChecker, choices?.extraChecks.oxfordComma === true);
     const sections = createAnalysisSections(text);
     const coreIssues = sections.flatMap((section) => (
       sectionIssues(activeChecker, activeSpellingRanker, section).flatMap((localIssue) => {
@@ -514,20 +545,22 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
       issue.ruleId !== 'MassNouns' || issues.some((other) => (
         other.ruleId === 'SpellCheck' && other.range.start === issue.range.start && other.range.end === issue.range.end
       ))
-    ));
+    )).filter((issue) => isWantedRule(issue, choices));
     const supplemented = supplementGrammarIssues(
       options.wordsOnly === true ? supportedIssues : supportedIssues.map((issue) => capitalizeSentenceStart(issue, text)),
       text,
       activeSpellingRanker.hasPrefixCompletion,
       activeSpellingRanker.wordPairs,
-    );
+    ).filter((issue) => isWantedRule(issue, choices));
     const superseding = supplemented.filter((issue) => SUPERSEDING_RULES.has(issue.ruleId));
+    const longSentences = choices?.extraChecks.longSentences === true ? findLongSentences(text) : [];
     return resolveOverlappingIssues(
-      excludeIssuesOverlappingSpelling(
-        supplemented.filter((issue) => issue.source !== 'core' || !superseding.some((rule) => (
+      excludeIssuesOverlappingSpelling([
+        ...supplemented.filter((issue) => issue.source !== 'core' || !superseding.some((rule) => (
           issue.range.start < rule.range.end && rule.range.start < issue.range.end
         ))),
-      ),
+        ...longSentences,
+      ]).filter((issue) => isWantedKind(issue, choices)),
     );
   }
 

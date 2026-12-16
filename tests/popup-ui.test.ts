@@ -1,21 +1,11 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CUSTOM_UNDERLINES, type TypeCheckSettings } from '#/core/settings';
+import { DEFAULT_SETTINGS, type TypeCheckSettings } from '#/core/settings';
 import { localDay } from '#/core/typing-stats';
 
 const settings: TypeCheckSettings = Object.freeze({
-  enabled: true,
-  dialect: 'american' as const,
-  disabledSites: Object.freeze([]),
-  dictionary: Object.freeze([]),
-  ignoredIssueHashes: Object.freeze([]),
-  googleDocsWarningDismissed: false,
-  colorVision: 'standard',
-  customUnderlines: DEFAULT_CUSTOM_UNDERLINES,
-  applyShortcut: 'alt',
-  ignoreCapitals: true,
-  typingStats: true,
-  fixEffect: 'waves',
+  ...DEFAULT_SETTINGS,
+  dialect: 'american',
 });
 
 const sendMessage = vi.fn();
@@ -184,6 +174,17 @@ describe('popup UI', () => {
     await renderPopup();
 
     expect(document.querySelector('[data-testid="page-status"]')?.textContent).toBe('Off on this site.');
+  });
+
+  it('says a site is not on the list when only listed sites are checked', async () => {
+    sendMessage.mockResolvedValueOnce({ ok: true, settings: { ...settings, siteMode: 'listed' } });
+
+    await renderPopup();
+
+    expect(document.querySelector('[data-testid="page-status"]')?.textContent)
+      .toBe('Only websites you list are checked. Turn this on to add the site.');
+    const site = document.querySelector('[role="switch"][aria-label="Check example.com"]');
+    expect(site?.getAttribute('aria-checked')).toBe('false');
   });
 
   it('flags online office editors as a known issue', async () => {

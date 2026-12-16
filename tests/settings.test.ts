@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   detectDefaultDialect,
+  isSiteChecked,
   isTypeCheckSettings,
   parseSettings,
+  parseSiteEntry,
+  withSite,
 } from '#/core/settings';
 
 describe('settings validation', () => {
@@ -69,5 +72,74 @@ describe('settings validation', () => {
     expect(isTypeCheckSettings({ ...DEFAULT_SETTINGS, enabled: 'yes' })).toBe(false);
     expect(isTypeCheckSettings({ ...DEFAULT_SETTINGS, dictionary: ['word', 7] })).toBe(false);
     expect(isTypeCheckSettings({ enabled: true })).toBe(false);
+  });
+
+  it('gives settings saved by an older version the behaviour they had', () => {
+    const parsed = parseSettings({ enabled: true, dialect: 'british', disabledSites: ['example.com'] });
+    expect(parsed.checks).toEqual({ spelling: true, grammar: true, punctuation: true, capitalization: true, style: true });
+    expect(parsed.extraChecks).toEqual({ oxfordComma: false, longSentences: false });
+    expect(parsed.disabledRules).toEqual([]);
+    expect(parsed.siteMode).toBe('all');
+    expect(parsed.listedSites).toEqual([]);
+    expect(parsed.showBadge).toBe(true);
+    expect(parsed.openSuggestions).toBe('hover');
+  });
+
+  it('keeps valid choices of what to check and repairs broken ones', () => {
+    const parsed = parseSettings({
+      checks: { spelling: false, grammar: 'no' }, extraChecks: { oxfordComma: true, longSentences: 1 },
+      disabledRules: ['AnA', 5], siteMode: 'some', listedSites: ['example.com', null], showBadge: 0, openSuggestions: 'stare',
+    });
+    expect(parsed.checks).toEqual({ spelling: false, grammar: true, punctuation: true, capitalization: true, style: true });
+    expect(parsed.extraChecks).toEqual({ oxfordComma: true, longSentences: false });
+    expect(parsed.disabledRules).toEqual(['AnA']);
+    expect(parsed.siteMode).toBe('all');
+    expect(parsed.listedSites).toEqual(['example.com']);
+    expect(parsed.showBadge).toBe(true);
+    expect(parsed.openSuggestions).toBe('hover');
+  });
+
+  it.each([
+    ['checks', { spelling: true }], ['extraChecks', null], ['disabledRules', 'AnA'], ['siteMode', 'some'],
+    ['listedSites', [1]], ['showBadge', 'yes'], ['openSuggestions', 'stare'],
+  ])('refuses a live message with a broken %s', (field, value) => {
+    expect(isTypeCheckSettings({ ...DEFAULT_SETTINGS, [field]: value })).toBe(false);
+  });
+});
+
+describe('where to check', () => {
+  const settings = { ...DEFAULT_SETTINGS, disabledSites: ['off.example'], listedSites: ['on.example'] };
+
+  it('checks every site but the turned-off ones, or only the listed ones', () => {
+    expect(isSiteChecked(settings, 'off.example')).toBe(false);
+    expect(isSiteChecked(settings, 'other.example')).toBe(true);
+    const listed = { ...settings, siteMode: 'listed' as const };
+    expect(isSiteChecked(listed, 'on.example')).toBe(true);
+    expect(isSiteChecked(listed, 'other.example')).toBe(false);
+    // Each way of working keeps its own list.
+    expect(isSiteChecked(listed, 'off.example')).toBe(false);
+  });
+
+  it('treats a site with and without www as the same site, but not its other subdomains', () => {
+    expect(isSiteChecked(settings, 'www.off.example')).toBe(false);
+    expect(isSiteChecked({ ...settings, disabledSites: ['www.off.example'] }, 'off.example')).toBe(false);
+    expect(isSiteChecked(settings, 'mail.off.example')).toBe(true);
+  });
+
+  it('turns a site on and off in the list in use', () => {
+    expect(withSite(settings, 'www.off.example', true).disabledSites).toEqual([]);
+    expect(withSite(settings, 'new.example', false).disabledSites).toEqual(['new.example', 'off.example']);
+    const listed = { ...settings, siteMode: 'listed' as const };
+    expect(withSite(listed, 'new.example', true).listedSites).toEqual(['new.example', 'on.example']);
+    expect(withSite(listed, 'on.example', false)).toEqual({ ...listed, listedSites: [] });
+    expect(withSite(listed, 'www.on.example', true).listedSites).toEqual(['on.example']);
+  });
+
+  it('reads a typed or pasted address as a site', () => {
+    expect(parseSiteEntry('Example.com')).toBe('example.com');
+    expect(parseSiteEntry('https://www.example.com/inbox?x=1')).toBe('www.example.com');
+    expect(parseSiteEntry('localhost:3000')).toBe('localhost');
+    expect(parseSiteEntry('münchen.example')).toBe('xn--mnchen-3ya.example');
+    for (const bad of ['', 'file:///c:/notes.txt', 'a..b', 'mailto:me@example.com']) expect(parseSiteEntry(bad)).toBeNull();
   });
 });

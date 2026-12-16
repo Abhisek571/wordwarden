@@ -55,7 +55,7 @@ describe('issue popover', () => {
       Object.freeze({
         apply: vi.fn(),
         ignoreAlways: vi.fn(),
-        addWord: vi.fn(),
+        addWord: vi.fn(), stopRule: vi.fn(),
       }),
     );
     overlay.renderIssues(editorAdapter(textarea), Object.freeze([issue]));
@@ -89,7 +89,7 @@ describe('issue popover', () => {
     });
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     overlay.renderIssues(editorAdapter(textarea), Object.freeze([issue]));
     const shadow = capturedShadow as ShadowRoot | null;
     const mark = shadow?.querySelector<HTMLButtonElement>('[data-testid="issue-mark"]');
@@ -125,7 +125,7 @@ describe('issue popover', () => {
     });
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     overlay.renderIssues(editorAdapter(textarea), Object.freeze([issue]));
     const shadow = capturedShadow as ShadowRoot | null;
     const pointAt = (clientX: number, clientY: number): void => {
@@ -160,7 +160,7 @@ describe('issue popover', () => {
     });
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     const otherIssue = Object.freeze({ ...issue, id: 'issue-2', originalText: 'othr' });
     overlay.renderIssues(editorAdapter(textarea), [issue, otherIssue]);
 
@@ -198,7 +198,7 @@ describe('issue popover', () => {
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
     const apply = vi.fn();
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply, ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply, ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     const text = 'why is he filling uo the drive from same source?';
     const uo = Object.freeze({ ...issue, range: Object.freeze({ start: 18, end: 20 }), originalText: 'uo',
       replacements: Object.freeze(['ufo', 'up', 'quo']) });
@@ -229,7 +229,7 @@ describe('issue popover', () => {
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
     const apply = vi.fn();
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply, ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply, ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     overlay.setApplyShortcut('Alt');
     overlay.renderIssues(editorAdapter(textarea), Object.freeze([issue]));
     const shadow = capturedShadow as ShadowRoot | null;
@@ -261,7 +261,7 @@ describe('issue popover', () => {
     });
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     const shadow = capturedShadow as ShadowRoot | null;
     const applyFirst = (): Element | null | undefined => {
       overlay.renderIssues(editorAdapter(textarea), Object.freeze([issue]));
@@ -282,7 +282,7 @@ describe('issue popover', () => {
   });
 
   it('switches the page palette for colour-blind writers', () => {
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     overlay.showBadge(new DOMRect(0, 0, 100, 100), 'clear', 0);
     const host = document.querySelector<HTMLElement>('#typecheck-root');
     overlay.setColorVision('red-green', DEFAULT_CUSTOM_UNDERLINES);
@@ -309,7 +309,7 @@ describe('issue popover', () => {
     });
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     const grammarIssue = Object.freeze({
       ...issue,
       id: 'issue-grammar',
@@ -344,7 +344,7 @@ describe('issue popover', () => {
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
     const apply = vi.fn();
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply, ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply, ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     const punctuation = { ...issue, category: 'punctuation' as const, message: 'Use a single space between words.' };
     const extraSpace = Object.freeze({ ...punctuation, id: 'issue-extra', originalText: '  ', replacements: Object.freeze([' ']) });
     const missingSpace = Object.freeze({ ...punctuation, id: 'issue-missing', originalText: 'end.Next', replacements: Object.freeze(['end. Next']) });
@@ -383,7 +383,7 @@ describe('issue popover', () => {
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
     vi.spyOn(textarea, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 60));
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     const scrolled = Object.freeze({ ...editorAdapter(textarea),
       rangesToRects: (ranges: readonly { start: number }[]) => ranges.map((range) => Object.freeze([range.start === 0 ? new DOMRect(10, 20, 40, 18) : new DOMRect(10, 120, 40, 18)])) });
     overlay.renderIssues(scrolled, [issue, Object.freeze({ ...issue, id: 'issue-visible', range: Object.freeze({ start: 5, end: 9 }) })]);
@@ -404,7 +404,7 @@ describe('issue popover', () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     const bottomAdapter = Object.freeze({
       ...editorAdapter(textarea),
       rangesToRects: (ranges: readonly unknown[]) => ranges.map(() => Object.freeze([new DOMRect(10, window.innerHeight - 40, 40, 18)])),
@@ -434,7 +434,7 @@ describe('issue popover', () => {
       Object.freeze({
         apply: vi.fn(),
         ignoreAlways: vi.fn(),
-        addWord: vi.fn(),
+        addWord: vi.fn(), stopRule: vi.fn(),
       }),
     );
     const grammarIssue = Object.freeze({
@@ -481,7 +481,7 @@ describe('status badge', () => {
       shadow = nativeAttachShadow.call(this, { ...init, mode: 'open' });
       return shadow;
     });
-    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn() }));
+    const overlay = createTypeCheckOverlay(Object.freeze({ apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() }));
     if (shadow === null) throw new Error('Overlay shadow root was not created.');
     return { overlay, shadow };
   }
