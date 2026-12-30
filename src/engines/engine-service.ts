@@ -73,6 +73,7 @@ export function createEngineService(createEngine: () => WordwardenCore = createW
       return await engine.lint(text, { choices: settings });
     } catch (error) {
       if (current?.engine === engine) current = null;
+      // The failed engine has already been evicted. Cleanup must not mask the lint error or prevent recovery.
       await engine.dispose().catch(() => undefined);
       if (!retry) throw error;
       return lintWith(text, settings, false);

@@ -153,9 +153,32 @@ describe('changing what is checked', () => {
     expect(runtime.settings.disabledRules).toEqual([]);
   });
 
-  it('shows no badge when it is turned off', async () => {
-    await checkField({ showBadge: false });
+  it('keeps underlines when the default badge is disabled and re-enabled in a focused field', async () => {
+    runtime.issues = [issueOf('RepeatedWords', 'pizza')];
+    await checkField({});
+    const badge = () => shadow?.querySelector('[data-testid="status-badge"]');
+    expect(badge()?.textContent).toBe('1');
+    await change({ showBadge: false });
+    expect(badge()).toBeNull();
+    expect(shadow?.querySelector('[data-testid="issue-mark"]')).not.toBeNull();
+    await change({ showBadge: true });
+    expect(badge()?.textContent).toBe('1');
     expect(runtime.checks).toBe(1);
-    expect(shadow?.querySelector('[data-testid="status-badge"]')).toBeNull();
   });
+});
+
+it('ignores just one occurrence until the next edit without changing saved preferences', async () => {
+  const first = issueOf('RepeatedWords', 'pizza');
+  runtime.issues = [first, { ...issueOf('RepeatedWords', 'sushi'), id: 'second' }];
+  const area = await checkField({});
+  area.selectionStart = area.selectionEnd = first.range.start + 1;
+  area.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true }));
+  shadow?.querySelector<HTMLButtonElement>('[data-testid="ignore-once"]')?.click();
+  await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+  expect(shadow?.querySelectorAll('[data-testid="issue-mark"]')).toHaveLength(1);
+  expect(runtime.settings.ignoredIssueHashes).toEqual([]);
+  area.value += ' More.';
+  area.dispatchEvent(new Event('input', { bubbles: true }));
+  await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+  expect(shadow?.querySelectorAll('[data-testid="issue-mark"]')).toHaveLength(2);
 });

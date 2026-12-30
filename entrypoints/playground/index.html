@@ -10,8 +10,7 @@
       <header class="intro">
         <h1>Try your writing here.</h1>
         <p>
-          Enter a sentence below, then pause for a moment. Click an underline to review and apply a
-          local suggestion.
+          Click an underlined word to see a correction, or replace the example with your own text.
         </p>
       </header>
       <div class="workspace">
@@ -21,11 +20,11 @@
             <div class="ghost" aria-hidden="true"><span class="ghost-typed"></span><span class="ghost-rest"></span></div>
             <textarea id="editor" autofocus spellcheck="false">I has finished teh report, but we was late again.</textarea>
           </div>
-          <p class="hint"><span class="privacy-ring" aria-hidden="true"></span>Everything stays on your device. Try replacing this text with your own.</p>
+          <p class="hint"><span class="privacy-ring" aria-hidden="true"></span>Your writing stays on this device.</p>
           <ul class="keys" aria-label="Keyboard shortcuts">
             <li><kbd>Esc</kbd> closes a suggestion</li>
             <li><kbd>Ctrl</kbd> <kbd>Z</kbd> undoes a fix</li>
-            <li>Click the ring in the corner to open the first suggestion</li>
+            <li>Move the cursor to an underlined word to see its suggestions</li>
           </ul>
           <p id="playground-status" class="status" role="status"></p>
         </section>
@@ -38,14 +37,14 @@
             </button>
           </div>
           <div id="test-body">
-            <p class="test-help">Start a test to get a paragraph to copy into the box. Speed counts from your first key.</p>
+            <p class="test-help">Copy a practice paragraph to measure your speed and accuracy. The timer starts with your first keystroke.</p>
             <div class="test-actions">
               <button type="button" class="action primary" data-action="start">Start typing test</button>
               <button type="button" class="action stop" data-action="stop" hidden>Stop test</button>
               <button type="button" class="action" data-action="clear">Clear text field</button>
             </div>
             <p class="test-result" data-testid="test-result" role="status"></p>
-            <section class="bests" aria-labelledby="current-heading">
+            <section class="bests" aria-labelledby="current-heading" hidden>
               <div class="bests-head"><h3 id="current-heading">Current result</h3></div>
               <dl class="current" data-testid="current" aria-live="off">
                 <div><dt>Time</dt><dd data-stat="time">–</dd></div>
@@ -53,8 +52,11 @@
                 <div><dt>Accuracy</dt><dd data-stat="accuracy">–</dd></div>
                 <div><dt>Mistakes</dt><dd data-stat="mistakes">–</dd></div>
               </dl>
-              <div class="bests-head spaced"><h3 id="averages-heading">Personal average</h3>
-                <span class="bests-count" data-testid="average-count"></span></div>
+            </section>
+            <p class="target" data-testid="test-target" hidden></p>
+            <details class="bests" id="history" hidden>
+              <summary>Test history <span class="bests-count" data-testid="average-count"></span></summary>
+              <h3 id="averages-heading">Personal average</h3>
               <dl data-testid="averages">
                 <div><dt>Average time</dt><dd data-average="time">–</dd></div>
                 <div><dt>Average WPM</dt><dd data-average="wpm">–</dd></div>
@@ -68,10 +70,9 @@
                 <div><dt>Best accuracy</dt><dd data-best="accuracy">–</dd></div>
                 <div><dt>Fewest mistakes</dt><dd data-best="mistakes">–</dd></div>
               </dl>
-              <p class="bests-note">Average and best only count finished typing tests on this page, not your typing on other websites.
+              <p class="bests-note">Only completed typing tests count toward these results.
                 <button type="button" class="link" data-action="reset-bests" hidden>Reset</button></p>
-            </section>
-            <p class="target" data-testid="test-target" hidden></p>
+            </details>
           </div>
         </aside>
       </div>

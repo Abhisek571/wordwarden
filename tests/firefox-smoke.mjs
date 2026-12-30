@@ -2,6 +2,7 @@
 // Firefox over WebDriver BiDi, opens the e2e fixture page in two tabs, and checks that typing in each
 // gets underlines from the one shared checker. Playwright cannot load extensions in Firefox, so this
 // talks to Firefox directly. Usage: node tests/firefox-smoke.mjs [path to firefox]
+import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -11,7 +12,7 @@ import { join, resolve } from 'node:path';
 const FIREFOX_CANDIDATES = [
   process.argv[2],
   process.env.FIREFOX_BIN,
-  'C:\\Program Files\\Mozilla Firefox\\firefox.exe',
+  process.env.ProgramFiles && join(process.env.ProgramFiles, 'Mozilla Firefox', 'firefox.exe'),
   '/usr/bin/firefox',
   '/snap/bin/firefox',
   '/Applications/Firefox.app/Contents/MacOS/firefox',
@@ -119,6 +120,25 @@ async function checkTab(label, text) {
   return context;
 }
 
+// Give Firefox a chance to close child processes and release the profile before removing it.
+async function closeBrowser() {
+  if (browser.exitCode !== null || browser.signalCode !== null) return;
+  const exited = once(browser, 'exit');
+  const forceClose = setTimeout(() => browser.kill(), 10_000);
+  try {
+    if (socket?.readyState === WebSocket.OPEN) {
+      // Firefox may close the connection before sending its reply. Process exit confirms shutdown.
+      void send('browser.close').catch(() => browser.kill());
+    } else {
+      browser.kill();
+    }
+    await exited;
+  } finally {
+    clearTimeout(forceClose);
+    socket?.close();
+  }
+}
+
 let failed = false;
 try {
   await connect();
@@ -133,10 +153,8 @@ try {
   failed = true;
   console.error(error instanceof Error ? error.message : error);
 } finally {
-  socket?.close();
-  browser.kill();
   fixture.kill();
-  await sleep(500);
-  rmSync(profile, { recursive: true, force: true });
+  await closeBrowser();
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
 }
 process.exit(failed ? 1 : 0);

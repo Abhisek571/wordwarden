@@ -67,6 +67,30 @@ describe('editor adapter contract', () => {
     expect(inputListener).toHaveBeenCalledOnce();
   });
 
+  it.each(['input', 'textarea'] as const)('refuses a partial correction at the %s length limit', async (tag) => {
+    const field = document.createElement(tag);
+    field.value = 'helo';
+    field.maxLength = 4;
+    document.body.append(field);
+    const adapter = createEditorAdapter(field);
+    const range = { start: 0, end: 4 };
+    expect(await adapter.applySuggestion(range, 'hello', 1)).toEqual({ applied: false, revision: 1 });
+    expect(field.value).toBe('helo');
+    expect(document.execCommand).not.toHaveBeenCalled();
+    field.maxLength = 5;
+    expect(await adapter.applySuggestion(range, 'hello', 1)).toEqual({ applied: true, revision: 2 });
+    expect(field.value).toBe('hello');
+  });
+
+  it('checks the result when the host rejects an insertion', async () => {
+    const field = document.createElement('textarea');
+    field.value = 'helo';
+    document.body.append(field);
+    document.execCommand = vi.fn(() => true);
+    expect(await createEditorAdapter(field).applySuggestion({ start: 0, end: 4 }, 'hello', 0))
+      .toEqual({ applied: false, revision: 0 });
+  });
+
   it('preserves Unicode offsets in text controls', async () => {
     const input = document.createElement('input');
     input.type = 'text';
@@ -115,6 +139,37 @@ describe('editor adapter contract', () => {
     expect(await adapter.applySuggestion({ start: 10, end: 15 }, 'Which', 0)).toEqual({ applied: false, revision: 0 });
     expect(commands).toEqual(['insertText', 'undo']);
     expect(root.textContent).toBe('features. which i find');
+  });
+
+  it('filters rich text using the same measurements as the underlines', () => {
+    const root = document.createElement('div');
+    root.contentEditable = 'true';
+    root.innerHTML = 'one <span contenteditable="false">two</span> three';
+    document.body.append(root);
+    const adapter = createEditorAdapter(root);
+    const ranges = [{ start: 0, end: 3 }, { start: 4, end: 7 }, { start: 8, end: 13 }];
+    const measure = vi.spyOn(Range.prototype, 'getClientRects');
+    try {
+      measure.mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+      const rects = adapter.rangesToRects(ranges);
+      expect(adapter.areEditable(ranges, rects)).toEqual([true, false, true]);
+      expect(measure).toHaveBeenCalledTimes(2);
+    } finally {
+      measure.mockRestore();
+    }
+  });
+
+  it('does not replace a word spanning a locked image', async () => {
+    const root = document.createElement('div');
+    root.contentEditable = 'true';
+    root.innerHTML = 'one he<span contenteditable="false"><img alt="badge"></span>lo there';
+    document.body.append(root);
+    const adapter = createEditorAdapter(root);
+    const range = { start: 4, end: 8 };
+    expect(await adapter.applySuggestion(range, 'hello', 0)).toEqual({ applied: false, revision: 0 });
+    expect(document.execCommand).not.toHaveBeenCalled();
+    expect(root.querySelector('img')).not.toBeNull();
+    expect(adapter.areEditable([range])).toEqual([false]);
   });
 
   it('declines contenteditable edits across block boundaries', async () => {
@@ -226,6 +281,16 @@ describe('a rich editor changed while a fix is being applied', () => {
     expect(await applying).toEqual({ applied: false, revision: 0 });
     expect(commands).toEqual([]);
     expect(password.value).toBe('');
+  });
+
+  it('rechecks locks added while the selection was settling', async () => {
+    const root = richEditor('');
+    root.innerHTML = 'I <span>recieve</span> it.';
+    insertThen(root, () => undefined);
+    const applying = createEditorAdapter(root).applySuggestion({ start: 2, end: 9 }, 'receive', 0);
+    root.querySelector('span')!.contentEditable = 'false';
+    expect(await applying).toEqual({ applied: false, revision: 0 });
+    expect(commands).toEqual([]);
   });
 
   it('inserts nothing while an input method is composing', async () => {

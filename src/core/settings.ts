@@ -280,7 +280,7 @@ export function withRuleOff(settings: TypeCheckSettings, ruleId: string): TypeCh
 
 // "www.example.com" and "example.com" are one site to a reader, whichever of them was typed or opened.
 function siteKey(hostname: string): string {
-  return hostname.toLowerCase().replace(/^www\./u, '');
+  return hostname.toLowerCase().replace(/^www\./u, '').replace(/\.$/u, '');
 }
 
 /** The list that `siteMode` works with: the sites turned off, or the only ones checked. */

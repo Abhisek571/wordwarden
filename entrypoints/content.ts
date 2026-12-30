@@ -17,25 +17,18 @@ import { ruleName } from '#/core/rule-names';
 import type { EditorAdapter, EditorSnapshot, WritingIssue } from '#/core/types';
 import { caretOffset, createEditorAdapter } from '#/editors/editor-adapter';
 import { isCapitalsWord } from '#/core/popular-vocabulary';
-import { createTypingMeter, typedCharacterCount } from '#/core/typing-stats';
+import { createTypingTracker } from '#/editors/typing-tracker';
+import { TYPING_STATS_KEY } from '#/core/typing-stats';
 import {
   closestSupportedEditor, editorFromEvent, rememberPasswordField, scrollCanMove, type SupportedEditor,
 } from '#/editors/editor-detection';
-import { visibleArea } from '#/editors/page-geometry';
+import { watchEditor } from '#/editors/watch-editor';
 import { updateSettings } from '#/ui/settings-update';
 import { createTypeCheckOverlay, type TypeCheckOverlay } from '#/ui/overlay';
 
 const LINT_DEBOUNCE_MS = 260;
 // Browsers stop an idle extension background after about 30 seconds, and with it the checking engine.
 const ENGINE_KEEP_ALIVE_MS = 20_000;
-const TYPING_STATS_FLUSH_MS = 10_000;
-// How often the field being checked is looked at for being removed, hidden, moved or resized.
-const FIELD_WATCH_MS = 300;
-// A mistake counts toward typing accuracy only inside the text typed since the last check, not older text.
-const TYPED_MISTAKE_SLACK = 2;
-// Text still being typed has no full stop yet; that is not a typing mistake.
-const UNFINISHED_TEXT_RULES = new Set(['SentenceEndingPunctuation']);
-
 function writingConfigurationKey(settings: TypeCheckSettings): string {
   return JSON.stringify([
     settings.dialect, [...settings.dictionary].sort(), settings.ignoreCapitals, settings.checks, settings.extraChecks,
@@ -101,6 +94,7 @@ export async function startTypeCheck(context: Readonly<{
     let revision = 0;
     // Applying a fix in a rich editor waits briefly; a second click meanwhile is ignored.
     let applying = false;
+    const ignoredOnce = new Set<string>();
     let currentIssues: readonly WritingIssue[] = Object.freeze([]);
     let checkerState: PageStatus['checker'] = 'not started';
     let lastCheckMs: number | null = null;
@@ -127,49 +121,12 @@ export async function startTypeCheck(context: Readonly<{
     let engineQueue: Promise<void> = Promise.resolve();
     let repositionFrame: number | null = null;
     let invalidated = false;
-    const typingMeter = createTypingMeter();
-    let sentTyping = typingMeter.read();
-    let unsentMistakes = 0;
-    /** Start of the text typed since the last check, or null when nothing was typed. */
-    let typedFrom: number | null = null;
-    let typingStatsTimer: number | null = null;
-    const countedMistakes = new WeakMap<HTMLElement, Set<string>>();
-
-    function flushTypingStats(): void {
-      if (typingStatsTimer !== null) window.clearTimeout(typingStatsTimer);
-      typingStatsTimer = null;
-      const total = typingMeter.read();
-      const delta = Object.freeze({
-        characters: total.characters - sentTyping.characters,
-        typingMs: Math.round(total.typingMs - sentTyping.typingMs),
-        mistakes: unsentMistakes,
-      });
-      if (delta.characters === 0 && delta.mistakes === 0) return;
-      sentTyping = total;
-      unsentMistakes = 0;
-      void sendRequest(Object.freeze({ type: 'typing-stats:add', delta })).catch(() => undefined);
-    }
-
-    function scheduleTypingStats(): void {
-      typingStatsTimer ??= window.setTimeout(flushTypingStats, TYPING_STATS_FLUSH_MS);
-    }
-
-    function countTypedMistakes(adapter: EditorAdapter, issues: readonly WritingIssue[], from: number): void {
-      const caret = caretOffset(adapter.element);
-      if (caret === null) return;
-      let counted = countedMistakes.get(adapter.element);
-      if (counted === undefined) countedMistakes.set(adapter.element, counted = new Set());
-      for (const issue of issues) {
-        // The checker's ids follow the surrounding sentence, which changes with every word typed.
-        const key = `${issue.ruleId}:${issue.range.start}:${issue.originalText}`;
-        if (issue.category === 'style' || UNFINISHED_TEXT_RULES.has(issue.ruleId) || counted.has(key)) continue;
-        // A word the cursor is still in may just be half typed.
-        if (issue.range.end >= caret || issue.range.end < from - TYPED_MISTAKE_SLACK) continue;
-        counted.add(key);
-        unsentMistakes += 1;
-      }
-      if (unsentMistakes > 0) scheduleTypingStats();
-    }
+    const typing = createTypingTracker(async (delta) => {
+      const result = await sendRequest({ type: 'typing-stats:add', delta });
+      if (!result.ok) throw new Error(result.error);
+    }, () => {
+      if (!isCutOff()) reportError('Could not save typing counts.');
+    });
 
     let checkWhenVisible = false;
     function onPageHidden(): void {
@@ -178,7 +135,7 @@ export async function startTypeCheck(context: Readonly<{
         checkWhenVisible = false;
         return;
       }
-      flushTypingStats();
+      typing.flush();
       stopKeepingEngineAlive();
     }
 
@@ -234,6 +191,13 @@ export async function startTypeCheck(context: Readonly<{
             reportError(`Could not apply suggestion: ${errorText(error)}`);
             overlay.showStatus('Could not apply this suggestion safely.');
           });
+        },
+        ignoreOnce(issue: WritingIssue): void {
+          if (activeAdapter === null || !isStillOpen(activeAdapter) || !currentIssues.includes(issue)) return;
+          ignoredOnce.add(issue.id);
+          currentIssues = currentIssues.filter((item) => item.id !== issue.id);
+          overlay.renderIssues(activeAdapter, currentIssues);
+          overlay.showBadge(activeAdapter.element, currentIssues.length ? 'issues' : 'clear', currentIssues.length);
         },
         ignoreAlways: (issue: WritingIssue): void => {
           const hashes = new Set(ignoredIssueHashes);
@@ -307,13 +271,19 @@ export async function startTypeCheck(context: Readonly<{
       return false;
     }
 
-    function visibleIssues(adapter: EditorAdapter, issues: readonly WritingIssue[]): readonly WritingIssue[] {
-      const editable = adapter.areEditable(issues.map((issue) => issue.range));
-      return Object.freeze(issues.filter((issue, index) => (
-        editable[index] === true &&
-        !ignoredIssueHashes.has(issue.issueHash) &&
+    function visibleIssues(adapter: EditorAdapter, issues: readonly WritingIssue[]) {
+      const candidates = issues.filter((issue) => (
+        !ignoredOnce.has(issue.id) && !ignoredIssueHashes.has(issue.issueHash) &&
         !(settings.ignoreCapitals && issue.category === 'spelling' && isCapitalsWord(issue.originalText))
-      )));
+      ));
+      // Use the same measurements for visibility and the first draw. Scrolling still measures afresh.
+      const ranges = candidates.map((issue) => issue.range);
+      const rects = adapter.rangesToRects(ranges);
+      const editable = adapter.areEditable(ranges, rects);
+      return {
+        issues: Object.freeze(candidates.filter((_, index) => editable[index])),
+        rects: rects.filter((_, index) => editable[index]),
+      };
     }
 
     // The background rebuilds its engine for the new settings on the next check; this tab only checks again.
@@ -380,16 +350,21 @@ export async function startTypeCheck(context: Readonly<{
       return (browser.runtime as { id?: string } | undefined)?.id === undefined;
     }
 
+    function pingEngine(): void {
+      // Warming is optional. The next lint request starts the engine and reports any failure.
+      void sendRequest(Object.freeze({ type: 'engine:keep-alive' })).catch(() => undefined);
+    }
+
     function keepEngineAlive(): void {
       if (keepAliveTimer !== null) return;
       // The first ping also starts the engine, so the first check after an idle spell is not slow.
-      void sendRequest(Object.freeze({ type: 'engine:keep-alive' })).catch(() => undefined);
+      pingEngine();
       keepAliveTimer = window.setInterval(() => {
         if (isCutOff()) {
           teardown();
           return;
         }
-        void sendRequest(Object.freeze({ type: 'engine:keep-alive' })).catch(() => undefined);
+        pingEngine();
       }, ENGINE_KEEP_ALIVE_MS);
     }
 
@@ -406,14 +381,13 @@ export async function startTypeCheck(context: Readonly<{
           invalidated ||
           revision !== sourceRevision ||
           writingConfigurationRevision !== sourceConfigurationRevision ||
-          activeAdapter?.id !== adapter.id;
+          activeAdapter !== adapter;
         if (isStale() || !isStillOpen(adapter)) return;
-        // Also when empty: a page that then fills the field in has changed it.
-        lastCheckedText = snapshot.text;
         if (snapshot.text.trim().length === 0) {
+          typing.clearField(adapter.element);
           currentIssues = Object.freeze([]);
           overlay.clear();
-          overlay.showBadge(visibleArea(adapter.element), 'clear', 0);
+          overlay.showBadge(adapter.element, 'clear', 0);
           return;
         }
         try {
@@ -421,15 +395,11 @@ export async function startTypeCheck(context: Readonly<{
           const issues = await lintText(snapshot.text);
           lastCheckMs = Math.round(performance.now() - started);
           if (isStale() || !isStillOpen(adapter)) return;
-          currentIssues = visibleIssues(adapter, issues);
-          overlay.renderIssues(adapter, currentIssues);
-          if (typedFrom !== null && settings.typingStats) countTypedMistakes(adapter, currentIssues, typedFrom);
-          typedFrom = null;
-          overlay.showBadge(
-            visibleArea(adapter.element),
-            currentIssues.length === 0 ? 'clear' : 'issues',
-            currentIssues.length,
-          );
+          const visible = visibleIssues(adapter, issues);
+          currentIssues = visible.issues;
+          overlay.renderIssues(adapter, currentIssues, visible.rects);
+          if (settings.typingStats) typing.checked(adapter.element, currentIssues);
+          overlay.showBadge(adapter.element, currentIssues.length === 0 ? 'clear' : 'issues', currentIssues.length);
         } catch (error) {
           if (isStale()) return;
           overlay.hideBadge();
@@ -443,10 +413,13 @@ export async function startTypeCheck(context: Readonly<{
       if (invalidated || !isAvailable()) return;
       effects.cancel();
       currentIssues = Object.freeze([]);
-      overlay.showBadge(visibleArea(adapter.element), 'checking', 0);
+      overlay.showBadge(adapter.element, 'checking', 0);
       // The text is read once typing pauses, not on every key: in a rich editor reading it walks the whole field.
       effects.schedule(LINT_DEBOUNCE_MS, () => {
-        if (isStillOpen(adapter)) void analyze(adapter, adapter.capture(revision));
+        if (activeAdapter !== adapter || !isStillOpen(adapter)) return;
+        const snapshot = adapter.capture(revision);
+        watcher?.captured(snapshot.text);
+        void analyze(adapter, snapshot);
       });
     }
 
@@ -455,46 +428,41 @@ export async function startTypeCheck(context: Readonly<{
       if (editor !== null) activateEditor(editor);
     }
 
-    function activateEditor(editor: SupportedEditor): void {
-      if (!isAvailable()) return;
-      if (activeAdapter?.element !== editor) {
-        activeAdapter = createEditorAdapter(editor);
-        revision = 0;
-        typedFrom = null;
-        currentIssues = Object.freeze([]);
-        overlay.clear();
-        watchEditorText(editor);
-      }
-      keepEngineAlive();
-      watchField();
-      scheduleAnalysis(activeAdapter);
+    let watcher: ReturnType<typeof watchEditor> | null = null;
+
+    function useEditor(editor: SupportedEditor): EditorAdapter {
+      if (activeAdapter?.element === editor) return activeAdapter;
+      watcher?.stop();
+      const adapter = createEditorAdapter(editor);
+      activeAdapter = adapter;
+      revision = 0;
+      ignoredOnce.clear();
+      typing.changeField();
+      currentIssues = Object.freeze([]);
+      overlay.clear();
+      watcher = watchEditor(editor, LINT_DEBOUNCE_MS, {
+        available() {
+          if (isCutOff()) teardown();
+          return !invalidated && activeAdapter === adapter && isStillOpen(adapter);
+        },
+        read: () => applying ? null : adapter.capture(revision).text,
+        changed() {
+          ignoredOnce.clear();
+          revision += 1;
+          overlay.clear();
+          scheduleAnalysis(adapter);
+        },
+        moved: reposition,
+        removed: forgetField,
+      });
+      return adapter;
     }
 
-    // Drops everything drawn for a field that was removed or hidden (a chat box re-rendered, a page change), and
-    // redraws when the field moves or changes size without a scroll (an image loading above it, a resize handle).
-    let fieldTimer: number | null = null;
-    let fieldBox = '';
-    function watchField(): void {
-      if (fieldTimer !== null) return;
-      fieldTimer = window.setInterval(() => {
-        if (isCutOff()) {
-          teardown();
-          return;
-        }
-        if (activeAdapter === null || !isStillOpen(activeAdapter)) return;
-        const { element } = activeAdapter;
-        if (!element.isConnected || element.getClientRects().length === 0) {
-          forgetField();
-          return;
-        }
-        // The part that shows as well: a panel closing around the field leaves the field's own box as it was.
-        const key = [element.getBoundingClientRect(), visibleArea(element)]
-          .map((box) => `${box.left},${box.top},${box.width},${box.height}`).join(';');
-        if (key !== fieldBox) {
-          fieldBox = key;
-          reposition();
-        }
-      }, FIELD_WATCH_MS);
+    function activateEditor(editor: SupportedEditor): void {
+      if (!isAvailable()) return;
+      const adapter = useEditor(editor);
+      keepEngineAlive();
+      scheduleAnalysis(adapter);
     }
 
     function forgetField(): void {
@@ -503,40 +471,9 @@ export async function startTypeCheck(context: Readonly<{
       overlay.clear();
       overlay.hideBadge();
       activeAdapter = null;
-      textObserver?.disconnect();
+      watcher?.stop();
+      watcher = null;
       stopKeepingEngineAlive();
-      if (fieldTimer !== null) window.clearInterval(fieldTimer);
-      fieldTimer = null;
-    }
-
-    // Rich editors can change their text without an input event: undo in some editors, a page's own autocorrect,
-    // editors that use EditContext. Their DOM changes are watched, and the text is checked again when it really
-    // changed (syntax highlighting rewrites the DOM but not the text).
-    let textObserver: MutationObserver | null = null;
-    let mutationTimer: number | null = null;
-    let lastInputAt = 0;
-    let lastCheckedText: string | null = null;
-    function watchEditorText(editor: SupportedEditor): void {
-      textObserver?.disconnect();
-      textObserver = null;
-      lastCheckedText = null;
-      if (editor instanceof HTMLInputElement || editor instanceof HTMLTextAreaElement) return;
-      textObserver = new MutationObserver(() => {
-        if (mutationTimer !== null) window.clearTimeout(mutationTimer);
-        mutationTimer = window.setTimeout(() => {
-          mutationTimer = null;
-          const adapter = activeAdapter;
-          if (adapter === null || adapter.element !== editor || applying || invalidated || !isStillOpen(adapter)) return;
-          // Typing already starts a check.
-          if (performance.now() - lastInputAt < LINT_DEBOUNCE_MS * 2) return;
-          const text = adapter.capture(revision).text;
-          if (lastCheckedText === null || text === lastCheckedText) return;
-          revision += 1;
-          overlay.clear();
-          scheduleAnalysis(adapter);
-        }, LINT_DEBOUNCE_MS);
-      });
-      textObserver.observe(editor, { characterData: true, childList: true, subtree: true });
     }
 
     function onInput(event: Event): void {
@@ -546,20 +483,9 @@ export async function startTypeCheck(context: Readonly<{
         if (activeAdapter !== null) isStillOpen(activeAdapter);
         return;
       }
-      lastInputAt = performance.now();
-      if (activeAdapter?.element !== editor) {
-        activeAdapter = createEditorAdapter(editor);
-        typedFrom = null;
-        watchEditorText(editor);
-        watchField();
-      }
-      const typed = settings.typingStats ? typedCharacterCount(event) : 0;
-      if (typed > 0) {
-        typingMeter.type(performance.now(), typed);
-        const caret = caretOffset(editor);
-        if (caret !== null) typedFrom = Math.max(0, Math.min(typedFrom ?? caret, caret - typed));
-        scheduleTypingStats();
-      }
+      const adapter = useEditor(editor);
+      ignoredOnce.clear();
+      if (settings.typingStats) typing.input(editor, event);
       revision += 1;
       overlay.clear();
       // A script typing into a field of a hidden tab must not hold up checks in the tab being used.
@@ -567,7 +493,7 @@ export async function startTypeCheck(context: Readonly<{
         checkWhenVisible = true;
         return;
       }
-      scheduleAnalysis(activeAdapter);
+      scheduleAnalysis(adapter);
     }
 
     function deactivate(event: FocusEvent): void {
@@ -644,7 +570,7 @@ export async function startTypeCheck(context: Readonly<{
         repositionFrame = null;
         if (activeAdapter !== null && !invalidated) {
           overlay.renderIssues(activeAdapter, currentIssues);
-          overlay.moveBadge(visibleArea(activeAdapter.element));
+          overlay.moveBadge(activeAdapter.element);
         }
       });
     }
@@ -679,9 +605,12 @@ export async function startTypeCheck(context: Readonly<{
     ) => {
       if (areaName !== 'local') return;
       const change = changes['typecheck.settings.v1'];
+      if ((change && change.newValue === undefined) ||
+          (changes[TYPING_STATS_KEY] && changes[TYPING_STATS_KEY].newValue === undefined)) typing.reset();
       if (change === undefined) return;
       const nextSettings = parseSettings(change.newValue);
       const wasAvailable = isAvailable();
+      if (!nextSettings.typingStats) typing.reset();
       settings = nextSettings;
       if (!isAvailable()) {
         forgetField();
@@ -704,10 +633,7 @@ export async function startTypeCheck(context: Readonly<{
       effects.dispose();
       if (repositionFrame !== null) window.cancelAnimationFrame(repositionFrame);
       repositionFrame = null;
-      if (fieldTimer !== null) window.clearInterval(fieldTimer);
-      fieldTimer = null;
-      if (mutationTimer !== null) window.clearTimeout(mutationTimer);
-      textObserver?.disconnect();
+      watcher?.stop();
       document.removeEventListener('focusin', rememberPasswords, true);
       document.removeEventListener('focusin', activate, true);
       document.removeEventListener('focusout', deactivate, true);
@@ -721,8 +647,9 @@ export async function startTypeCheck(context: Readonly<{
       document.removeEventListener('visibilitychange', onPageHidden);
       if (!isCutOff()) {
         browser.storage.onChanged.removeListener(onStorageChanged);
-        flushTypingStats();
+        typing.flush();
       }
+      typing.reset();
       stopKeepingEngineAlive();
       overlay.destroy();
     }

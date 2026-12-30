@@ -10,7 +10,7 @@ const FIELD = new DOMRect(0, 0, 300, 100);
 
 let shadow: ShadowRoot;
 let overlay: TypeCheckOverlay;
-const actions = { apply: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() };
+const actions = { apply: vi.fn(), ignoreOnce: vi.fn(), ignoreAlways: vi.fn(), addWord: vi.fn(), stopRule: vi.fn() };
 
 function adapter(): EditorAdapter {
   const element = document.createElement('textarea');
@@ -103,5 +103,33 @@ describe('hiding the badge', () => {
     overlay.setBadgeShown(true);
     overlay.showBadge(FIELD, 'clear', 0);
     expect(find('status-badge')).not.toBeNull();
+  });
+});
+
+describe('keyboard suggestions', () => {
+  it('shows the configured shortcut and includes the explanation in the announcement', () => {
+    const field = adapter();
+    overlay.setApplyShortcut('Alt+Shift');
+    overlay.renderIssues(field, [issue]);
+    overlay.followCaret(1);
+    expect(find('apply-suggestion')?.querySelector('kbd')?.textContent).toBe('Alt+Shift+1');
+    expect(find('announcer')?.textContent).toContain(issue.message);
+    overlay.setApplyShortcut(null);
+    expect(find('apply-suggestion')?.querySelector('kbd')).toBeNull();
+    expect(find('apply-suggestion')?.hasAttribute('aria-keyshortcuts')).toBe(false);
+    expect(find('issue-popover')?.getAttribute('aria-describedby')).toBe('issue-explanation');
+  });
+
+  it('navigates options by arrow key and returns focus when dismissed', () => {
+    const field = adapter();
+    field.element.focus();
+    overlay.renderIssues(field, [{ ...issue, replacements: ['the', 'then'] }]);
+    overlay.followCaret(1);
+    const first = find('apply-suggestion');
+    first?.focus();
+    first?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(shadow.activeElement?.textContent).toBe('then');
+    overlay.closeIssuePopover();
+    expect(document.activeElement).toBe(field.element);
   });
 });

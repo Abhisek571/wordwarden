@@ -3,6 +3,31 @@
 Each release's section is also its release notes on GitHub. Accuracy and resource numbers are in the
 README charts; method in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
+## Unreleased
+
+- Wordwarden now catches mistakes such as “I will meat you”, “I walked form home” and “The keys to
+  the cabinet is missing”. It also checks for a missing “to” in phrases such as “I want go home”
+  and suggests a question mark for direct questions such as “Where are you going.”
+- The spellchecker uses nearby words to rank suggestions for missing initial letters. It recognises
+  more programming and gaming terms, including camelCase, esbuild, loadout and modpack.
+- The suggestion card highlights the first fix and shows keyboard shortcuts. Use the left and right
+  arrow keys to move between focused suggestions. **Ignore once** hides one occurrence until you
+  edit the field or move to another one.
+- Search Settings to jump to a control and preview the underline colours. The text box badge is on
+  by default. You can turn it off under **Appearance & keyboard** without losing underlines.
+- The popup puts the current website first and labels daily accuracy as an estimate. On small
+  screens the writing box now comes before the typing test. Test history appears after you finish
+  a timed test.
+- Corrections leave locked images and mentions alone and respect character limits in text boxes.
+- Fixing a typo in a repeated paragraph keeps the other copies underlined.
+- Long runs of punctuation and documents with many suggestions take less work to check. The first
+  underline draw reuses the positions measured while checking which words are visible.
+- Typing the same mistake in a new message counts again. The accuracy counter no longer keeps the
+  words it flagged.
+- Open typing tests pick up resets and results from other tabs. Deleting local data also clears the
+  typing test panel preference.
+- Site rules now treat `example.org` and `example.org.` as the same address.
+
 ## 1.7.0 — 2026-12-16
 
 - **Choose what is checked.** Spelling, grammar, punctuation, capital letters and style each have their own switch in

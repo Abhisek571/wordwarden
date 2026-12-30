@@ -7,6 +7,7 @@ import {
   type ApplyShortcut, type ColorVision, type CustomUnderlines, type FixEffect, type OpenSuggestions, type TypeCheckSettings, type UnderlineLine, type UnderlineMark,
 } from '#/core/settings';
 import { isSafeHostname } from '#/core/hostname';
+import { PLAYGROUND_PANEL_KEY } from '#/core/storage';
 import { runtimeRequest } from '#/ui/runtime';
 import { updateSettings } from '#/ui/settings-update';
 import {
@@ -14,6 +15,7 @@ import {
 } from '#/core/settings-transfer';
 import { BrandMark, CloseIcon } from '#/ui/brand';
 import { CheckingChoices, ToggleRow, WebsiteRules } from '#/ui/settings-cards';
+import { SettingsNavigation } from './navigation';
 import '#/ui/app.css';
 
 const PROJECT_URL = 'https://github.com/Abhisek571/wordwarden';
@@ -37,6 +39,25 @@ function rgbToHex(rgb: readonly number[]): string {
 function clampChannel(value: string): number {
   const number = Number.parseInt(value, 10);
   return Number.isNaN(number) ? 0 : Math.min(255, Math.max(0, number));
+}
+
+function underlineStyle(mark: UnderlineMark): React.CSSProperties {
+  const width = mark.line === 'double' ? Math.max(3, mark.thickness) : mark.thickness;
+  return { borderBottom: `${width}px ${mark.line} ${mark.color}` };
+}
+
+function UnderlinePreview({ vision, draft }: Readonly<{
+  vision: ColorVision;
+  draft?: CustomUnderlines;
+}>): React.JSX.Element {
+  return (
+    <div className="vision-preview" data-vision={vision} data-testid={draft ? 'underline-preview' : 'palette-preview'}>
+      <p className="muted">Underline preview</p>
+      <p>{UNDERLINE_KINDS.map((kind) => (
+        <span key={kind} className={kind} style={draft && underlineStyle(draft[kind])}>{UNDERLINE_LABELS[kind]}</span>
+      ))}</p>
+    </div>
+  );
 }
 
 /** Custom underlines: the writer's own colour, line and thickness for each kind of underline. */
@@ -63,6 +84,7 @@ function UnderlineEditor(props: Readonly<{
   return (
     <details className="card underline-editor" open={props.active}>
       <summary><h3>Custom underlines</h3><p className="muted">Set your own colour, line and thickness for each underline, and the colour of the fix animation.</p></summary>
+      <UnderlinePreview vision="custom" draft={draft} />
       <div className="underline-rows">
         {EDITOR_KINDS.map((kind) => {
           const mark = draft[kind];
@@ -71,9 +93,9 @@ function UnderlineEditor(props: Readonly<{
           return (
             <fieldset className="underline-row" key={kind} data-testid={`underline-${kind}`}>
               <legend>{UNDERLINE_LABELS[kind]}</legend>
-              <span className="underline-sample" style={kind === 'fix' ? { color: mark.color } : {
-                borderBottom: `${mark.line === 'double' ? Math.max(3, mark.thickness) : mark.thickness}px ${mark.line} ${mark.color}`,
-              }}>{sample}</span>
+              <span className="underline-sample" style={kind === 'fix' ? { color: mark.color } : underlineStyle(mark)}>
+                {sample}
+              </span>
               <label className="swatch">Colour
                 <input type="color" value={mark.color} disabled={props.disabled}
                   onChange={(event) => update(kind, { color: event.target.value })} />
@@ -347,27 +369,22 @@ function Options(): React.JSX.Element {
           <div className="brand"><BrandMark />
             <h1>Settings</h1></div>
         </div>
-        <p>Control private, on-device writing assistance. Changes save automatically.</p>
+        <p>Changes save on this device.</p>
       </header>
 
       <div className={`settings-message ${hasError ? 'error' : ''}`}
         role={hasError ? 'alert' : 'status'} aria-live="polite">{message}</div>
 
       <div className="settings-layout" inert={reportOpen}>
-        <nav className="settings-nav" aria-label="Settings sections">
-          <a href="#checking">Checking</a>
-          <a href="#appearance">Appearance &amp; keyboard</a>
-          <a href="#dictionary-sites">Dictionary &amp; websites</a>
-          <a href="#support">Backup, support &amp; privacy</a>
-        </nav>
+        <SettingsNavigation />
 
         <div className="settings-content">
           <section id="checking" className="settings-section" aria-labelledby="checking-heading">
             <div className="section-heading"><h2 id="checking-heading">Checking</h2><p>What Wordwarden looks for in your writing.</p></div>
-            <ToggleRow label="Spelling and grammar corrections" hint="Show local suggestions in supported text fields."
+            <ToggleRow label="Spelling and grammar corrections" hint="Check text as you type on allowed websites."
               enabled={settings.enabled} disabled={saving} onToggle={() => void saveAndReport({ ...settings, enabled: !settings.enabled })} />
             <div className="card stack">
-              <div><h3>Language</h3><p className="muted">Choose the English spelling and grammar dialect.</p></div>
+              <div><h3>Language</h3><p className="muted">Choose the spelling and grammar rules to follow.</p></div>
               <label>Dialect
                 <select value={settings.dialect} data-testid="dialect" disabled={saving}
                   onChange={(event) => void saveAndReport({ ...settings, dialect: event.target.value as EnglishDialect })}>
@@ -394,7 +411,7 @@ function Options(): React.JSX.Element {
               </label>
             </div>
             <div className="card stack">
-              <div><h3>Keyboard</h3><p className="muted">Apply option 1, 2 or 3 of an open suggestion without the mouse. The suggestion opens when your cursor is in a marked word.</p></div>
+              <div><h3>Keyboard</h3><p className="muted">Use a shortcut to apply one of the first three suggestions.</p></div>
               <label>Apply a suggestion with
                 <select value={settings.applyShortcut} data-testid="apply-shortcut" disabled={saving}
                   onChange={(event) => void saveAndReport({ ...settings, applyShortcut: event.target.value as ApplyShortcut })}>
@@ -404,7 +421,7 @@ function Options(): React.JSX.Element {
                 </select>
               </label>
             </div>
-            <ToggleRow label="Badge in the text box" hint="The small count in the corner of the box you are writing in."
+            <ToggleRow label="Badge in the text box" hint="Show a count or a green tick in the corner. Underlines still work with this off."
               enabled={settings.showBadge} disabled={saving} onToggle={() => void saveAndReport({ ...settings, showBadge: !settings.showBadge })} />
             <div className="card stack">
               <div><h3>Colour vision</h3><p className="muted">Use underline colours that stay easy to tell apart with colour blindness.</p></div>
@@ -417,11 +434,7 @@ function Options(): React.JSX.Element {
                   <option value="custom">Custom (set in Custom underlines below)</option>
                 </select>
               </label>
-              {settings.colorVision === 'custom' ? null : (
-                <p className="vision-preview" data-vision={settings.colorVision} aria-hidden="true">
-                  <span className="spelling">Spelling</span><span className="grammar">Grammar</span><span className="style">Style</span>
-                </p>
-              )}
+              {settings.colorVision !== 'custom' && <UnderlinePreview vision={settings.colorVision} />}
             </div>
             <UnderlineEditor value={settings.customUnderlines} active={settings.colorVision === 'custom'} disabled={saving}
               onApply={(customUnderlines) => void saveAndReport({ ...settings, colorVision: 'custom', customUnderlines })} />
@@ -436,7 +449,7 @@ function Options(): React.JSX.Element {
                 </select>
               </label>
             </div>
-            <ToggleRow label="Typing stats" hint="Show today's typing speed and accuracy in the toolbar popup. Only counts are kept, never your writing."
+            <ToggleRow label="Typing stats" hint="Show speed and estimated accuracy in the popup. Wordwarden counts five characters as a word and uses flagged mistakes to estimate accuracy."
               enabled={settings.typingStats} disabled={saving} onToggle={() => void saveAndReport({ ...settings, typingStats: !settings.typingStats })} />
           </section>
 
@@ -462,7 +475,7 @@ function Options(): React.JSX.Element {
           <section id="support" className="settings-section" aria-labelledby="support-heading">
             <div className="section-heading"><h2 id="support-heading">Backup, support &amp; privacy</h2><p>Move your settings, report a problem, or clear what is stored here.</p></div>
             <div className="card">
-              <div className="setting-row"><div><h3>Export and import settings</h3><p className="muted">The file holds all your settings, including your dictionary and website lists. Import also accepts a plain word list, one word per line.</p></div>
+              <div className="setting-row"><div><h3>Export and import settings</h3><p className="muted">Back up your settings, dictionary and websites. You can also import a text file with one word per line.</p></div>
                 <div className="button-row"><button className="secondary" type="button" onClick={downloadSettings}>Export</button>
                   <label className="secondary">Import<input data-testid="settings-import" type="file" accept=".json,.txt,application/json,text/plain" disabled={saving} onChange={(event) => { void importSettingsFile(event.currentTarget.files?.[0]).catch(reportError); event.currentTarget.value = ''; }} /></label></div></div>
               {importPreview !== null ? <div className="warning"><p>{importPreview.summary}</p>
@@ -477,9 +490,13 @@ function Options(): React.JSX.Element {
             </div>
             <div className="card setting-row"><div><h3>Reset ignored suggestions</h3><p className="muted">Shows previously ignored suggestions again without changing other settings.</p></div>
               <button className="secondary" type="button" disabled={saving || settings.ignoredIssueHashes.length === 0} onClick={() => { if (window.confirm('Reset ignored suggestions?')) void saveAndReport({ ...settings, ignoredIssueHashes: [] }); }}>Reset ignored suggestions</button></div>
-            <div className="card danger-zone setting-row"><div><h3>Delete all local data</h3><p className="muted">Clears settings, dictionary, and ignored issues.</p></div>
+            <div className="card danger-zone setting-row"><div><h3>Delete all local data</h3><p className="muted">Removes settings, personal words, ignored suggestions, typing records and recent errors. This cannot be undone.</p></div>
               <button className="danger" type="button" disabled={saving} onClick={() => { if (!window.confirm('Delete all Wordwarden local data?')) return;
-                void runtimeRequest(Object.freeze({ type: 'data:clear' })).then((response) => { if (!response.ok) throw new Error(response.error); window.location.reload(); }).catch(reportError);
+                void runtimeRequest(Object.freeze({ type: 'data:clear' })).then((response) => {
+                  if (!response.ok) throw new Error(response.error);
+                  localStorage.removeItem(PLAYGROUND_PANEL_KEY);
+                  window.location.reload();
+                }).catch(reportError);
               }}>Delete all data</button></div>
           </section>
 

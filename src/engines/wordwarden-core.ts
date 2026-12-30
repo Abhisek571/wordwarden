@@ -323,13 +323,16 @@ function toOriginalText(issue: WritingIssue, composed: ComposedText, text: strin
   return Object.freeze({ ...issue, range, originalText: text.slice(range.start, range.end) });
 }
 
+// Identical sections share cached findings. Their IDs need the document offsets, known only after rebasing.
+type SectionIssue = Omit<WritingIssue, 'id'>;
+
 // Only findings that start in the section's own part are kept: the text around it is there for context, and findings
 // starting in it belong to the neighbouring sections. Those are skipped before their suggestions are ranked.
 function normalizeFinding(
   finding: CoreFinding,
   section: AnalysisSection,
   spellingRanker: SpellingRanker,
-): WritingIssue | null {
+): SectionIssue | null {
   const source = section.text;
   const ruleId = finding.rule;
   const span = fillerSpan(ruleId, source, finding.start, finding.end);
@@ -355,7 +358,6 @@ function normalizeFinding(
   // Some rules repeat a fix or offer the text as it is ("welcomed with open arms").
   const replacements = Object.freeze([...new Set(fitted)].filter((replacement) => replacement !== original));
   return Object.freeze({
-    id: `${hash}-${span.start}-${span.end}`,
     source: 'core',
     ruleId,
     range: Object.freeze({ start: span.start, end: span.end }),
@@ -379,7 +381,7 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
   // The writer's own words and the bundled vocabulary, lower-cased.
   let ownWords = new Set<string>();
   // Most recently used last.
-  const sectionCache = new Map<string, readonly WritingIssue[]>();
+  const sectionCache = new Map<string, readonly SectionIssue[]>();
   let oxfordComma = false;
   // Changes whenever the words or the engine change, so findings from before are not cached after.
   let generation = 0;
@@ -479,7 +481,7 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
     activeChecker: Checker,
     activeSpellingRanker: SpellingRanker,
     section: AnalysisSection,
-  ): readonly WritingIssue[] {
+  ): readonly SectionIssue[] {
     const key = `${section.localRange.start}:${section.localRange.end}:${section.text}`;
     const cached = sectionCache.get(key);
     if (cached !== undefined) {
@@ -523,7 +525,8 @@ export function createWordwardenCore(runtime: WordwardenCoreRuntime = Object.fre
       sectionIssues(activeChecker, activeSpellingRanker, section).flatMap((localIssue) => {
         const range = rebaseSectionRange(section, localIssue.range);
         if (range === null) return [];
-        return [Object.freeze({ ...localIssue, range, originalText: text.slice(range.start, range.end) })];
+        const id = `${localIssue.issueHash}-${range.start}-${range.end}`;
+        return [Object.freeze({ ...localIssue, id, range, originalText: text.slice(range.start, range.end) })];
       })
     ));
     dropOldestFindings(Math.max(SECTION_CACHE_SIZE, sections.length * 2));

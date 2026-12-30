@@ -92,6 +92,7 @@ async function lintWithRecovery(
     return await (await engine).lint(text, options);
   } catch (error) {
     if (engines.get(dialect) === engine) engines.delete(dialect);
+    // The failed engine has already been evicted. Cleanup must not mask the lint error or prevent recovery.
     await engine.then((started) => started.dispose()).catch(() => undefined);
     if (!retry) throw error;
     return lintWithRecovery(dialect, text, options, false);

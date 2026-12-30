@@ -126,6 +126,15 @@ describe('where to check', () => {
     expect(isSiteChecked(settings, 'mail.off.example')).toBe(true);
   });
 
+  it('matches the final DNS dot in either the saved site or the active page', () => {
+    expect(isSiteChecked(settings, 'www.off.example.')).toBe(false);
+    expect(withSite(settings, 'off.example.', true).disabledSites).toEqual([]);
+    const listed = { ...settings, siteMode: 'listed' as const, listedSites: ['on.example.'] };
+    expect(isSiteChecked(listed, 'on.example')).toBe(true);
+    expect(withSite(listed, 'www.on.example', true)).toBe(listed);
+    expect(parseSiteEntry('off.example..')).toBeNull();
+  });
+
   it('turns a site on and off in the list in use', () => {
     expect(withSite(settings, 'www.off.example', true).disabledSites).toEqual([]);
     expect(withSite(settings, 'new.example', false).disabledSites).toEqual(['new.example', 'off.example']);

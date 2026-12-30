@@ -134,6 +134,18 @@ workflow runs it on GitHub's Linux machine with the newest Harper and LanguageTo
 - [ ] Suggestion card near the bottom of the window opens above the word.
 - [ ] Turn the site off in the popup: underlines disappear without a reload.
 
+## Changes — 2026-12-30
+
+The checker now uses nearby words to resolve some spelling choices and to find the subject
+when a phrase separates it from the verb. On 121 targeted regression cases, including sentences
+that should stay unchanged, the previous checker passed 68 and the updated checker passed all 121.
+
+The broader results were steady on the same holdout data. Aalto gained one correct first suggestion
+(2,879 to 2,880 of 5,206) and Birkbeck lost one (8,574 to 8,573 of 15,984). First choices on
+LexNorm, Wikipedia and Holbrook stayed the same by count. Holbrook spelling precision held at 90%.
+On JFLEG, 456 of 632 suggested fixes helped (72.2%), sentence recall was 63.9% and the checker
+flagged 156 of 2,988 corrected sentences (5.2%) in both runs.
+
 ## Changes — 2026-12-15
 
 Holdout, correct word first (top three in brackets). "1.6.4" is that version scored with split version 2.

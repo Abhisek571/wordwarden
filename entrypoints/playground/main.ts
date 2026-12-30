@@ -1,7 +1,8 @@
 import { startTypeCheck } from '../content';
-import { accuracyPercent, createTypingMeter, typedCharacterCount, wordsPerMinute } from '#/core/typing-stats';
+import { TYPING_BESTS_KEY, accuracyPercent, createTypingMeter, typedCharacterCount, wordsPerMinute } from '#/core/typing-stats';
 import { browser } from 'wxt/browser';
-import { TYPING_BESTS_KEY } from '#/core/typing-stats';
+import { PLAYGROUND_PANEL_KEY } from '#/core/storage';
+import { parseRecords, RECORD_KEYS, saveTestResult, type RecordKey } from './records';
 import { PARAGRAPHS } from './paragraphs';
 import './style.css';
 
@@ -84,14 +85,6 @@ function stopTimer(): void {
   timerHandle = null;
 }
 
-// Personal bests and averages, kept for finished tests on this page only.
-const RECORD_KEYS = Object.freeze(['time', 'wpm', 'accuracy', 'mistakes'] as const);
-type RecordKey = (typeof RECORD_KEYS)[number];
-type Total = Readonly<{ sum: number; count: number }>;
-type Records = Readonly<{ best: Partial<Record<RecordKey, number>>; total: Partial<Record<RecordKey, Total>> }>;
-const LOWER_IS_BETTER: ReadonlySet<RecordKey> = new Set(['time', 'mistakes']);
-let records: Records = Object.freeze({ best: {}, total: {} });
-
 function showRecord(key: RecordKey, value: number | undefined, kind: 'best' | 'average'): void {
   const cell = document.querySelector<HTMLElement>(`[data-${kind}="${key}"]`);
   if (cell === null) return;
@@ -101,7 +94,12 @@ function showRecord(key: RecordKey, value: number | undefined, kind: 'best' | 'a
   else cell.textContent = kind === 'average' && key === 'mistakes' ? value.toFixed(1) : String(Math.round(value));
 }
 
-function renderBests(): void {
+const historyPanel = document.querySelector<HTMLDetailsElement>('#history');
+const currentPanel = document.querySelector<HTMLElement>('[aria-labelledby="current-heading"]');
+if (historyPanel !== null) historyPanel.open = window.matchMedia('(min-width: 861px)').matches;
+
+function renderBests(value: unknown): void {
+  const records = parseRecords(value);
   for (const key of RECORD_KEYS) {
     showRecord(key, records.best[key], 'best');
     const total = records.total[key];
@@ -110,57 +108,38 @@ function renderBests(): void {
   const count = records.total.time?.count ?? 0;
   const tests = document.querySelector('[data-testid="average-count"]');
   if (tests !== null) tests.textContent = count === 0 ? '' : `${count} test${count === 1 ? '' : 's'}`;
-  if (resetBests !== null) resetBests.hidden = count === 0 && Object.keys(records.best).length === 0;
+  const empty = count === 0 && Object.keys(records.best).length === 0;
+  if (resetBests !== null) resetBests.hidden = empty;
+  if (historyPanel !== null) historyPanel.hidden = empty;
 }
 
-function saveRecords(next: Records): void {
-  records = next;
-  renderBests();
-  void browser.storage.local.set({ [TYPING_BESTS_KEY]: next }).catch(() => undefined);
+function reportSaveFailure(): void {
+  if (status !== null) status.textContent = 'Wordwarden could not save your typing test records.';
 }
 
-function recordBests(time: number, wpm: number | null, accuracy: number | null, mistakes: number): void {
-  const results: Record<RecordKey, number | null> = { time, wpm, accuracy, mistakes };
-  const best: Partial<Record<RecordKey, number>> = { ...records.best };
-  const total: Partial<Record<RecordKey, Total>> = { ...records.total };
-  for (const key of RECORD_KEYS) {
-    const value = results[key];
-    if (value === null) continue;
-    const old = best[key];
-    if (old === undefined || (LOWER_IS_BETTER.has(key) ? value < old : value > old)) best[key] = value;
-    const sum = total[key] ?? { sum: 0, count: 0 };
-    total[key] = Object.freeze({ sum: sum.sum + value, count: sum.count + 1 });
-  }
-  saveRecords(Object.freeze({ best, total }));
-}
-
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
+// A reset in another tab can arrive before the initial read returns.
+let recordsChanged = false;
+const onRecordsChanged: Parameters<typeof browser.storage.onChanged.addListener>[0] = (changes, area) => {
+  const change = changes[TYPING_BESTS_KEY];
+  if (area !== 'local' || change === undefined) return;
+  recordsChanged = true;
+  renderBests(change.newValue);
+};
+browser.storage.onChanged.addListener(onRecordsChanged);
+invalidationCallbacks.add(() => browser.storage.onChanged.removeListener(onRecordsChanged));
 void browser.storage.local.get(TYPING_BESTS_KEY).then((stored) => {
-  const value = stored[TYPING_BESTS_KEY];
-  if (typeof value !== 'object' || value === null) return;
-  const record = value as Partial<Record<'best' | 'total', Record<string, unknown>>>;
-  const best: Partial<Record<RecordKey, number>> = {};
-  const total: Partial<Record<RecordKey, Total>> = {};
-  for (const key of RECORD_KEYS) {
-    // Bests saved before averages existed were stored flat, without the "best" level.
-    const bestValue = record.best?.[key] ?? (value as Record<string, unknown>)[key];
-    if (isCount(bestValue)) best[key] = bestValue;
-    const totalValue = record.total?.[key] as Partial<Total> | undefined;
-    if (isCount(totalValue?.sum) && isCount(totalValue?.count)) total[key] = Object.freeze({ sum: totalValue.sum, count: totalValue.count });
-  }
-  records = Object.freeze({ best, total });
-  renderBests();
-}, () => undefined);
-
-resetBests?.addEventListener('click', () => {
-  if (window.confirm('Reset your typing test average and best?')) saveRecords(Object.freeze({ best: {}, total: {} }));
+  if (!recordsChanged) renderBests(stored[TYPING_BESTS_KEY]);
+}, () => {
+  if (!recordsChanged && status !== null) status.textContent = 'Wordwarden could not load your typing test records.';
 });
 
-// The current result follows the test being typed; after a test is stopped it keeps its last numbers.
+resetBests?.addEventListener('click', () => {
+  if (window.confirm('Reset your typing test average and best?')) void saveTestResult(null).catch(reportSaveFailure);
+});
+
+// Keep the last completed result visible until the next test starts.
 function renderStats(): void {
+  if (currentPanel !== null) currentPanel.hidden = test === null;
   if (test === null) return;
   const typing = meter.read();
   const wpm = wordsPerMinute(typing.characters, typing.typingMs);
@@ -174,10 +153,12 @@ function renderStats(): void {
   }
 }
 
+let nextWord: Element | undefined;
+
 // Marks each paragraph word as right, wrong or next, and ends the test after the last word.
 function trackTest(): void {
   const current = test;
-  if (current === null || target === null) return;
+  if (current === null || current.finished || target === null) return;
   const value = editor?.value ?? '';
   const typed = value.trim().split(/\s+/u).filter((word) => word.length > 0);
   const last = current.words.length - 1;
@@ -186,16 +167,24 @@ function trackTest(): void {
   completed = Math.min(completed, current.words.length);
   testCompleted = completed;
   testWrong = 0;
-  target.querySelectorAll('span').forEach((span, index) => {
+  const spans = target.children;
+  for (let index = 0; index < spans.length; index += 1) {
+    const span = spans[index];
+    if (!(span instanceof HTMLElement)) continue;
     const state = index < completed ? (typed[index] === current.words[index] ? 'right' : 'wrong') : index === completed ? 'next' : '';
     if (state === 'wrong') testWrong += 1;
+    if ((span.dataset.state ?? '') === state) continue;
     if (state === '') delete span.dataset.state;
     else span.dataset.state = state;
-    // Keep the next word in view in the side copy, about a third of the way down.
-    if (state === 'next') target.scrollTop = span.offsetTop - target.clientHeight / 3;
-  });
+  }
+  // Read layout after updating the words, once per word boundary.
+  const next = spans[completed];
+  if (next instanceof HTMLElement && next !== nextWord) {
+    target.scrollTop = next.offsetTop - target.clientHeight / 3;
+  }
+  nextWord = next;
   renderGhost(current, typed, completed, value);
-  if (completed === current.words.length && !current.finished) {
+  if (completed === current.words.length) {
     test = Object.freeze({ ...current, finished: true });
     stopTimer();
     if (startButton !== null) startButton.textContent = 'Start another test';
@@ -203,7 +192,12 @@ function trackTest(): void {
     const typing = meter.read();
     // A pasted paragraph finishes the test at once; only a typed, timed test counts toward the bests.
     if (testElapsed > 0 && typing.characters > 0 && typing.typingMs > 0) {
-      recordBests(testElapsed, wordsPerMinute(typing.characters, typing.typingMs), accuracyPercent(testCompleted, testWrong), testWrong);
+      void saveTestResult({
+        time: testElapsed,
+        wpm: wordsPerMinute(typing.characters, typing.typingMs),
+        accuracy: accuracyPercent(testCompleted, testWrong),
+        mistakes: testWrong,
+      }).catch(reportSaveFailure);
     }
   }
 }
@@ -241,6 +235,7 @@ function setEditorText(text: string): void {
   if (editor === null) return;
   editor.value = text;
   editor.focus();
+  editor.scrollIntoView({ block: 'nearest' });
   // A synthetic input event: the checker runs again and the speed starts over.
   editor.dispatchEvent(new Event('input', { bubbles: true }));
 }
@@ -319,7 +314,6 @@ renderStats();
 // The typing test panel can be tucked away; the choice is remembered on this device only.
 const workspace = document.querySelector<HTMLElement>('.workspace');
 const panelToggle = document.querySelector<HTMLButtonElement>('.panel-toggle');
-const PANEL_KEY = 'wordwarden-playground-panel';
 
 function setPanelHidden(hidden: boolean): void {
   if (workspace === null || panelToggle === null) return;
@@ -332,7 +326,7 @@ function setPanelHidden(hidden: boolean): void {
 }
 
 try {
-  setPanelHidden(localStorage.getItem(PANEL_KEY) === 'hidden');
+  setPanelHidden(localStorage.getItem(PLAYGROUND_PANEL_KEY) === 'hidden');
 } catch {
   // Storage can be blocked; the panel then simply starts open.
 }
@@ -341,7 +335,7 @@ panelToggle?.addEventListener('click', () => {
   const hidden = workspace?.dataset.panel !== 'hidden';
   setPanelHidden(hidden);
   try {
-    localStorage.setItem(PANEL_KEY, hidden ? 'hidden' : 'shown');
+    localStorage.setItem(PLAYGROUND_PANEL_KEY, hidden ? 'hidden' : 'shown');
   } catch {
     // Not remembered when storage is blocked.
   }

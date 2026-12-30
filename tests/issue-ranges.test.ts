@@ -4,6 +4,7 @@ import {
   excludeIssuesOverlappingSpelling,
   issueMatchesText,
   rebaseIssuesAfterReplacement,
+  resolveOverlappingIssues,
 } from '#/core/issue-ranges';
 
 function issue(
@@ -69,6 +70,16 @@ describe('issue range rebasing', () => {
 });
 
 describe('spelling-first issue filtering', () => {
+  it('checks nested spelling ranges and keeps adjacent words in input order', () => {
+    const word = issue('word', 4, 14);
+    const inner = issue('inner', 6, 8);
+    const adjacent = issue('adjacent', 14, 20, 'grammar');
+    const covered = issue('covered', 11, 13, 'grammar');
+    const before = issue('before', 4, 4, 'punctuation');
+    expect(excludeIssuesOverlappingSpelling([inner, adjacent, covered, word, before]))
+      .toEqual([inner, adjacent, word]);
+  });
+
   it('removes non-spelling issues that overlap a spelling error', () => {
     const grammar = issue('grammar', 0, 12, 'grammar');
     const spelling = issue('spelling', 4, 8);
@@ -123,5 +134,25 @@ describe('spelling-first issue filtering', () => {
     const other = Object.freeze({ ...issue('other', 4, 10, 'grammar'), ruleId: 'WrongNegative' });
     const partial = Object.freeze({ ...issue('partial', 0, 6, 'grammar'), ruleId: 'SplitWords' });
     expect(excludeIssuesOverlappingSpelling([spelling, other, partial])).toEqual([spelling]);
+  });
+});
+
+describe('overlapping issues', () => {
+  it('keeps short fixes, adjacent ranges, edge insertions and overlapping style advice', () => {
+    const long = issue('long', 0, 11);
+    const left = issue('left', 0, 5);
+    const right = issue('right', 5, 10);
+    const edge = issue('edge', 5, 5, 'punctuation');
+    const style = issue('style', 2, 14, 'style');
+    const last = issue('last', 20, 30);
+    expect(resolveOverlappingIssues([long, last, right, style, edge, left]))
+      .toEqual([left, style, edge, right, last]);
+  });
+
+  it('prefers an interior insertion and the earlier of two equal-length fixes', () => {
+    const insertion = issue('point', 3, 3, 'punctuation');
+    const first = issue('first', 4, 7);
+    expect(resolveOverlappingIssues([issue('later', 6, 9), issue('outer', 1, 5), first, insertion]))
+      .toEqual([insertion, first]);
   });
 });

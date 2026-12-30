@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '#/core/settings';
+import * as typing from '#/core/typing-stats';
 import type { WritingIssue } from '#/core/types';
 
 type Answer = Readonly<{ ok: boolean; issues?: readonly WritingIssue[] }>;
 
 const runtime = vi.hoisted(() => ({
+  changed: null as null | ((changes: unknown, area: string) => void),
+  deltas: [] as typing.TypingStatsDelta[],
   checkedTexts: [] as string[],
   answer: null as null | ((text: string) => Promise<Answer>),
 }));
@@ -14,14 +17,20 @@ vi.mock('wxt/browser', () => ({
     runtime: {
       id: 'wordwarden',
       onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
-      sendMessage: vi.fn(async (request: { type: string; text?: string }) => {
+      sendMessage: vi.fn(async (request: { type: string; text?: string; delta?: typing.TypingStatsDelta }) => {
         if (request.type === 'settings:get') return { ok: true, settings: DEFAULT_SETTINGS };
+        if (request.type === 'typing-stats:add' && request.delta) runtime.deltas.push(request.delta);
         if (request.type !== 'engine:lint') return { ok: true };
         runtime.checkedTexts.push(request.text ?? '');
         return runtime.answer === null ? { ok: true, issues: [] } : runtime.answer(request.text ?? '');
       }),
     },
-    storage: { onChanged: { addListener: vi.fn(), removeListener: vi.fn() } },
+    storage: {
+      onChanged: {
+        addListener: (listener: typeof runtime.changed) => { runtime.changed = listener; },
+        removeListener: () => { runtime.changed = null; },
+      },
+    },
   },
 }));
 
@@ -65,6 +74,7 @@ beforeEach(() => {
   vi.stubGlobal('defineContentScript', vi.fn());
   vi.useFakeTimers();
   document.body.innerHTML = '';
+  runtime.deltas.length = 0;
   runtime.checkedTexts.length = 0;
   runtime.answer = null;
 });
@@ -72,6 +82,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const callback of stop) callback();
   stop = [];
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -129,6 +140,18 @@ describe('a field that turns private', () => {
 });
 
 describe('a rich editor the page fills in', () => {
+  it('stops watching the previous field when another takes focus', async () => {
+    await startChecking();
+    const editor = field('div', 'First field.');
+    editor.focus();
+    await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+    editor.textContent = 'Pending change.';
+    await vi.advanceTimersByTimeAsync(1);
+    field('textarea', 'Second field.').focus();
+    await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS * 3);
+    expect(runtime.checkedTexts).toEqual(['First field.', 'Second field.']);
+  });
+
   it('is checked again when it was empty at first', async () => {
     await startChecking();
     const editor = field('div', '');
@@ -152,11 +175,50 @@ describe('a rich editor the page fills in', () => {
 });
 
 describe('the marker on the page', () => {
-  it('is added only once a field is checked', async () => {
+  it('adds the badge by default only once a field is checked', async () => {
     await startChecking();
     expect(document.getElementById('typecheck-root')).toBeNull();
     field('textarea', 'Some text.').focus();
     await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
     expect(document.getElementById('typecheck-root')).not.toBeNull();
+  });
+});
+
+describe('typing accuracy in a reused message field', () => {
+  it.each([
+    { [typing.TYPING_STATS_KEY]: { oldValue: { characters: 10 } } },
+    { 'typecheck.settings.v1': { newValue: { ...DEFAULT_SETTINGS, typingStats: false } } },
+  ])('discards pending counts on removal or opt-out (%#)', async (changes) => {
+    await startChecking();
+    const box = field('textarea', 'one');
+    box.focus();
+    vi.spyOn(typing, 'typedCharacterCount').mockReturnValue(3);
+    box.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'one', inputType: 'insertText' }));
+    runtime.changed?.(changes, 'local');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(runtime.deltas).toEqual([]);
+  });
+
+  it('counts a typo once per message even when the same word returns at the same offset', async () => {
+    await startChecking();
+    const box = field('textarea', '');
+    box.focus();
+    vi.spyOn(typing, 'typedCharacterCount').mockImplementation((event) =>
+      event instanceof InputEvent ? event.data?.length ?? 0 : 0);
+    runtime.answer = async (text) => ({ ok: true, issues: [issueFor(text, 'wrods', 'words')] });
+    async function type(text: string): Promise<void> {
+      box.value += text;
+      box.setSelectionRange(box.value.length, box.value.length);
+      box.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
+      await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+    }
+    await type('wrods ');
+    await type('a');
+    box.value = '';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+    await type('wrods ');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(runtime.deltas).toMatchObject([{ characters: 13, mistakes: 2 }]);
   });
 });

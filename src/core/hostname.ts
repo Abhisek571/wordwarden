@@ -11,7 +11,7 @@ export function pageHostname(location: Readonly<{ hostname: string }>, origin: s
 export function isSafeHostname(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 254) return false;
   // "example.org." is the same site as "example.org".
-  if (value.endsWith('.')) return value.length > 1 && isSafeHostname(value.slice(0, -1));
+  if (value.endsWith('.')) return !value.endsWith('..') && isSafeHostname(value.slice(0, -1));
   if (/^\[[0-9a-f:.]+\]$/iu.test(value)) return value.includes(':');
   const labels = value.split('.');
   if (labels.every((label) => /^\d+$/u.test(label))) {

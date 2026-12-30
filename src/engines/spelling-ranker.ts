@@ -475,6 +475,17 @@ function contextFit(pairs: WordPairs, word: string, context: WordContext): numbe
   return before * after;
 }
 
+// A dropped initial loses the first-letter signal even when every other letter is correct.
+// Restore half the credit only when both pairs are common, as in "working rom home".
+const MIN_INITIAL_PAIR_COUNT = 32;
+
+function firstLetterMatch(token: string, word: string, context: WordContext, pairs: WordPairs): number {
+  if (word[0] === token[0]) return 1;
+  if (token.length < 3 || word.slice(1) !== token || !context.previous || !context.next) return 0;
+  return pairs.pairCount(context.previous, word) >= MIN_INITIAL_PAIR_COUNT &&
+    pairs.pairCount(word, context.next) >= MIN_INITIAL_PAIR_COUNT ? 0.5 : 0;
+}
+
 /**
  * What is known of one candidate, each in powers of two of how likely it makes the candidate: how common the word is,
  * whether a left-out or swapped letter ("workd" is "worked"), a slipped finger, a kept ending ("-ing") or a word that
@@ -771,7 +782,7 @@ export function createSpellingRankerFromData(
           sharedLetters: sharedLetters(normalizedToken, normalizedCandidate),
           missingLetters: Math.max(0, normalizedCandidate.length - normalizedToken.length),
           extraLetters: Math.max(0, normalizedToken.length - normalizedCandidate.length),
-          firstLetter: Number(normalizedCandidate[0] === normalizedToken[0]),
+          firstLetter: firstLetterMatch(normalizedToken, normalizedCandidate, context, wordPairs),
           sameConsonants: Number(consonants(normalizedCandidate) === tokenConsonants),
           likelihood: likelihoodOf(normalizedCandidate),
         });

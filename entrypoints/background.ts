@@ -158,6 +158,7 @@ export async function handleRequest(
   }
   if (request.type === 'engine:keep-alive') {
     // A field got focus: start the engine now, so the first check does not wait for it.
+    // Warming is optional. The next lint request reports any failure to start the engine.
     void checkSettings().then((settings) => engine.warm(settings)).catch(() => undefined);
     return Object.freeze({ ok: true });
   }
@@ -167,6 +168,7 @@ export async function handleRequest(
   }
   if (request.type === 'data:clear') {
     return enqueueSettingsWrite(async () => {
+      await errorWriteTail;
       await clearSettings();
       return Object.freeze({ ok: true });
     });

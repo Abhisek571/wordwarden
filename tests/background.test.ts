@@ -271,6 +271,21 @@ describe('background settings writes', () => {
     expect(stored.disabledRules).toEqual(['AnA', 'RepeatedWords']);
   });
 
+  it('finishes earlier diagnostic writes before clearing local data', async () => {
+    const { handleRequest } = await import('../entrypoints/background');
+    const order: string[] = [];
+    storage.recordRecentError.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      order.push('reported');
+    });
+    storage.clearSettings.mockImplementationOnce(async () => { order.push('cleared'); });
+    await Promise.all([
+      handleRequest({ type: 'error:report', message: 'Test error' }),
+      handleRequest({ type: 'data:clear' }),
+    ]);
+    expect(order).toEqual(['reported', 'cleared']);
+  });
+
   it('keeps reported errors and asks the reporting tab how checking went', async () => {
     storage.loadSettings.mockResolvedValue(DEFAULT_SETTINGS);
     storage.recordRecentError.mockResolvedValue(undefined);

@@ -23,14 +23,26 @@ Accuracy and performance charts are on the [website](https://abhisek571.github.i
 
 ## Settings
 
-Open **Settings** from the toolbar popup. Everything is optional; the standard choices suit most people.
+Open **Settings** from the toolbar popup. Search for a setting and press Enter to go to the first match.
+Changes save automatically.
+
+**To hide the number or green tick in text boxes**, go to **Appearance & keyboard** and turn off
+**Badge in the text box**. The badge is on by default. Underlines and suggestions work either way.
+
+Choose **Ignore once** on a suggestion to hide that occurrence until you edit the field or switch
+to another one. **Add to ignore list** saves the choice for future checks.
 
 - **Checking:** dialect, which kinds of mistake to check, extra checks (Oxford comma, long sentences), and the rules
   turned off with **Stop checking this** on a suggestion.
 - **Appearance & keyboard:** open suggestions on hover or click, the shortcut, the badge, underline colours (also for
   colour blindness) and the fix animation.
 - **Dictionary & websites:** your own words, and whether to check every website except some or only the ones you list.
+  A trailing dot on a website address makes no difference to these rules.
 - **Backup, support & privacy:** export and import, a diagnostic log, and deleting all stored data.
+
+The popup estimates typing accuracy from the number of flagged mistakes, counting five characters
+as a word. The typing test measures the words you type against a practice paragraph. Only completed
+tests count toward your personal records.
 
 The LibreOffice add-on has its own, smaller settings page.
 
@@ -38,7 +50,8 @@ The LibreOffice add-on has its own, smaller settings page.
 
 - **Extension:** Manifest V3, built with [WXT](https://wxt.dev/) and React. A content script finds text
   boxes, draws the underlines and suggestion card in a closed shadow root, and applies a fix only when the
-  user picks one.
+  user picks one. Wordwarden skips corrections that cross locked content, such as a mention or an image.
+  If a replacement would exceed a field's character limit, the original text stays in place.
 - **One checker for all tabs:** the engine runs in the background script and every tab sends its text there,
   so extra tabs add little memory.
 - **Core engine:** Wordwarden core, our own grammar and spelling engine, written in Rust and compiled to

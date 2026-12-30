@@ -7,6 +7,7 @@ import { accuracyPercent, wordsPerMinute, type TypingStats } from '#/core/typing
 import { isSafeHostname } from '#/core/hostname';
 import { runtimeRequest } from '#/ui/runtime';
 import { updateSettings } from '#/ui/settings-update';
+import { Toggle } from '#/ui/settings-cards';
 import { BrandMark } from '#/ui/brand';
 import '#/ui/app.css';
 
@@ -27,23 +28,6 @@ function isLimitedSite(hostname: string): boolean {
   return LIMITED_SITES.some((site) => hostname === site || hostname.endsWith(`.${site}`));
 }
 
-function Toggle(
-  props: Readonly<{ enabled: boolean; label: string; onToggle: () => void; disabled?: boolean }>,
-): React.JSX.Element {
-  return (
-    <button
-      className={`toggle ${props.enabled ? 'on' : ''}`}
-      type="button"
-      role="switch"
-      aria-checked={props.enabled}
-      aria-label={props.label}
-      data-testid={`toggle-${props.label.toLowerCase().replaceAll(' ', '-')}`}
-      onClick={props.onToggle}
-      disabled={props.disabled}
-    />
-  );
-}
-
 function TypingToday(props: Readonly<{ stats: TypingStats | null }>): React.JSX.Element {
   const stats = props.stats;
   const wpm = stats === null ? null : wordsPerMinute(stats.characters, stats.typingMs);
@@ -51,10 +35,14 @@ function TypingToday(props: Readonly<{ stats: TypingStats | null }>): React.JSX.
   return (
     <section className="card typing-today" aria-labelledby="typing-today-heading" data-testid="typing-today">
       <h2 id="typing-today-heading">Typing today</h2>
-      <dl>
-        <div><dt>WPM</dt><dd data-testid="today-wpm">{wpm ?? '–'}</dd></div>
-        <div><dt>Accuracy</dt><dd data-testid="today-accuracy">{accuracy === null ? '–' : `${accuracy}%`}</dd></div>
-      </dl>
+      {wpm === null && accuracy === null ? (
+        <p className="muted">{stats === null ? 'Typing stats are unavailable.' : 'Start typing in a text box to see your speed and estimated accuracy.'}</p>
+      ) : (
+        <dl>
+          {wpm !== null && <div><dt>Words per minute</dt><dd data-testid="today-wpm">{wpm}</dd></div>}
+          {accuracy !== null && <div><dt>Estimated accuracy</dt><dd data-testid="today-accuracy">{accuracy}%</dd></div>}
+        </dl>
+      )}
     </section>
   );
 }
@@ -90,13 +78,13 @@ function Popup(): React.JSX.Element {
       }
       setSettings(response.settings);
       // The numbers are a nicety: if they cannot be read the popup still works.
-      void loadTypingStats().then(setTyping, () => setTyping(null));
+      if (response.settings.typingStats) void loadTypingStats().then(setTyping, () => setTyping(null));
       setTabId(tabs[0]?.id ?? null);
       const url = tabs[0]?.url;
       if (url === undefined) return;
       try {
         const parsedUrl = new URL(url);
-        const parsedHostname = parsedUrl.hostname.toLowerCase();
+        const parsedHostname = parsedUrl.hostname.toLowerCase().replace(/\.$/u, '');
         setHostname(
           (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') && isSafeHostname(parsedHostname) &&
             !RESTRICTED_HOSTS.has(parsedHostname)
@@ -188,6 +176,7 @@ function Popup(): React.JSX.Element {
   }
 
   const siteEnabled = hostname !== null && isSiteChecked(settings, hostname);
+  const siteLabel = hostname === null ? 'Unavailable on this website' : `Check ${hostname}`;
   const siteControlDisabled = hostname === null || !settings.enabled || isSaving;
   const pageStatus = hostname === null
     ? 'This website is browser-restricted or unsupported.'
@@ -218,24 +207,28 @@ function Popup(): React.JSX.Element {
       </header>
       <div className="privacy-line"><span className="privacy-ring" aria-hidden="true" />Your writing stays on this device</div>
 
-      <section className="card">
+      <section className="card current-site">
         <div className="row">
-          <div><h2>Corrections</h2><p className="muted">Better spelling and grammar suggestions while you type.</p></div>
-          <Toggle
-            enabled={settings.enabled}
-            label="Corrections"
-            disabled={isSaving}
-            onToggle={() => void replaceSettings(
-              { ...settings, enabled: !settings.enabled },
-              settings.enabled ? 'Turned off.' : 'Turned on.',
-            )}
-          />
+          <h2 className="site" title={hostname ?? undefined}>{hostname ?? 'Unavailable on this website'}</h2>
+          <Toggle enabled={settings.enabled && siteEnabled} disabled={siteControlDisabled} label={siteLabel}
+            testId={`toggle-${siteLabel.toLowerCase().replaceAll(' ', '-')}`} describedBy="page-status" onToggle={() => void toggleSite()} />
         </div>
-        <div className="row">
-          <div className="site" title={hostname ?? undefined}>{hostname ?? 'Unavailable on this website'}</div>
-          <Toggle enabled={siteEnabled} disabled={siteControlDisabled} label={hostname === null ? 'Unavailable on this website' : `Check ${hostname}`} onToggle={() => void toggleSite()} />
-        </div>
-        <p className="muted" data-testid="page-status">{pageStatus}</p>
+        <p className="muted" id="page-status" data-testid="page-status">{pageStatus}</p>
+      </section>
+
+      <section className="card row global-switch">
+        <div><h2>Corrections</h2><p id="global-status" className="muted">Applies across all websites.</p></div>
+        <Toggle
+          enabled={settings.enabled}
+          label="Corrections"
+          testId="toggle-corrections"
+          describedBy="global-status"
+          disabled={isSaving}
+          onToggle={() => void replaceSettings(
+            { ...settings, enabled: !settings.enabled },
+            settings.enabled ? 'Turned off.' : 'Turned on.',
+          )}
+        />
       </section>
 
       {settings.typingStats ? <TypingToday stats={typing} /> : null}

@@ -153,6 +153,17 @@ const COUNT_NOUNS = new Set([
   'tasks', 'things', 'users', 'words',
 ]);
 
+// Restrict agreement across a phrase to unambiguous heads. Collectives such as "group" and
+// quantities such as "a number of" can take plural agreement, especially in British English.
+const SINGULAR_HEADS = new Set([
+  'answer', 'cause', 'cost', 'effect', 'end', 'goal', 'impact', 'key', 'list', 'name', 'number',
+  'owner', 'price', 'purpose', 'result', 'size', 'solution', 'source', 'start', 'title', 'total', 'value',
+]);
+const PLURAL_HEADS = new Set([
+  ...COUNT_NOUNS, 'answers', 'books', 'causes', 'costs', 'dogs', 'effects', 'girls', 'keys', 'men',
+  'names', 'owners', 'pages', 'prices', 'reports', 'results', 'solutions', 'teachers', 'women',
+]);
+
 const FORWARD_TO_GERUNDS = Object.freeze(
   new Map([
     ['catch', 'catching'], ['chat', 'chatting'], ['discuss', 'discussing'], ['get', 'getting'],
@@ -161,6 +172,8 @@ const FORWARD_TO_GERUNDS = Object.freeze(
     ['start', 'starting'], ['talk', 'talking'], ['visit', 'visiting'],
   ]),
 );
+
+const FORWARD_GERUNDS = new Set(FORWARD_TO_GERUNDS.values());
 
 const AGREE_FORMS = Object.freeze(new Map([['am', 'agree'], ['is', 'agrees'], ['are', 'agree']]));
 
@@ -273,12 +286,95 @@ function isPastNarrative(context: string): boolean {
   );
 }
 
+// The first noun governs the verb in "the keys to the cabinet". Starting at a sentence
+// boundary avoids treating an object, a coordinated subject or a subjunctive as the subject.
+function checkAgreementAcrossPhrase(text: string, issues: WritingIssue[]): void {
+  for (const match of text.matchAll(
+    /(?:^|[.!?;][ \t]+)(?:(each|one)[ \t]+of|(?:the|my|our|your|their|his|her)[ \t]+([a-z]+)[ \t]+(?:of|to|in|on|at|from|for|with))[ \t]+(?:(?:the|a|an|these|those|my|our|your|their|his|her)[ \t]+)?[a-z]+[ \t]+([a-z]+)\b/gimu,
+  )) {
+    const subject = match[1] ?? match[2];
+    const verb = match[3];
+    if (subject === undefined || verb === undefined) continue;
+    const head = subject.toLowerCase();
+    const singular = match[1] !== undefined || SINGULAR_HEADS.has(head);
+    if (!singular && !PLURAL_HEADS.has(head)) continue;
+    const word = verb.toLowerCase();
+    const replacement = singular
+      ? INDEFINITE_PLURAL_VERBS.get(word)
+      : PLURAL_SUBJECT_VERBS.get(word) ?? THIRD_PERSON_VERBS.get(word);
+    if (replacement === undefined) continue;
+    const range = verbRange(match, verb);
+    addIssue(issues, text, 'AgreementAcrossPhrase', range.start, range.end,
+      `Use a ${singular ? 'singular' : 'plural'} verb with “${subject}”.`, [preserveCase(verb, replacement)]);
+  }
+}
+
+function checkMissingTo(text: string, issues: WritingIssue[]): void {
+  // "Help", "work" and "sleep" may be nouns after "need" or "want". "Need go no further"
+  // uses modal "need", so it too has no missing word.
+  for (const match of text.matchAll(
+    /\b(?:i|you|he|she|we|they)[ \t]+(wants?|wanted|needs?|needed|decided|would[ \t]+like)[ \t]+(become|know|understand|see|learn|hear|improve|attend|send|go|leave)\b(?![-'’]|[ \t]+(?:no|not|neither)\b)/giu,
+  )) {
+    const verb = match[2];
+    if (verb === undefined || (verb.toLowerCase() === 'leave' && match[1]?.toLowerCase() !== 'decided')) continue;
+    // "Go" can be the programming language.
+    if (verb !== verb.toLowerCase() && match[0] !== match[0].toUpperCase()) continue;
+    const range = verbRange(match, verb);
+    addIssue(issues, text, 'MissingInfinitiveTo', range.start, range.end,
+      'Use “to” before this verb.', [preserveCase(verb, `to ${verb}`)]);
+  }
+  for (const match of text.matchAll(/\b(?:look|looks|looking|looked)[ \t]+forward[ \t]+([a-z]+ing)\b/giu)) {
+    const verb = match[1];
+    if (verb === undefined || !FORWARD_GERUNDS.has(verb.toLowerCase())) continue;
+    const range = verbRange(match, verb);
+    addIssue(issues, text, 'MissingToAfterLookForward', range.start, range.end,
+      'Use “look forward to” before the -ing form.', [preserveCase(verb, `to ${verb}`)]);
+  }
+}
+
+const DIRECT_AUXILIARIES = new Set(['am', 'are', 'did', 'do', 'does', 'has', 'have', 'is', 'was']);
+
+// Require inversion and a personal pronoun. "What a day" and "I know where you are" are
+// statements. Polite requests ("Could you please …") can conventionally end in a full stop.
+function checkQuestionMarks(text: string, issues: WritingIssue[]): void {
+  for (const match of text.matchAll(
+    /(?:^|[.!?][ \t]+)([a-z]+)[ \t]+([a-z]+)[ \t]+([a-z]+)\b[^.!?:\r\n]*(?=\.(?:[ \t]+|$))/gimu,
+  )) {
+    const first = match[1]?.toLowerCase() ?? '';
+    const second = match[2]?.toLowerCase() ?? '';
+    const third = match[3]?.toLowerCase() ?? '';
+    const direct = QUESTION_WORDS.has(first)
+      ? QUESTION_AUXILIARIES.has(second) && CLAUSE_SUBJECTS.has(third)
+      : DIRECT_AUXILIARIES.has(first) && CLAUSE_SUBJECTS.has(second);
+    if (!direct) continue;
+    const last = match[0].match(/\b([a-z]+)$/iu)?.[1];
+    if (last === undefined || last.length === 1 || /^(?:mr|mrs|ms|dr|prof|st|jr|sr|etc|vs|ave|rd|no)$/iu.test(last)) continue;
+    const period = (match.index ?? 0) + match[0].length;
+    addIssue(issues, text, 'DirectQuestionMark', period, period + 1,
+      'End a direct question with a question mark.', ['?'], 'punctuation');
+  }
+}
+
 export function lintSupplementalGrammar(
   text: string,
   hasPrefixCompletion: (token: string) => boolean = () => false,
   wordPairs: WordPairs = EMPTY_WORD_PAIRS,
 ): readonly WritingIssue[] {
   const issues: WritingIssue[] = [];
+
+  // A following article makes the intended singular clear. A bare plural may need “these” instead.
+  for (const match of text.matchAll(/(?:^|[.!?][ \t]+)(?:this|that)[ \t]+(are|were)\b(?=[ \t]+an?[ \t]+[a-z])/gimu)) {
+    const verb = match[1];
+    if (verb === undefined) continue;
+    const range = verbRange(match, verb);
+    const replacement = verb.toLowerCase() === 'are' ? 'is' : 'was';
+    addIssue(issues, text, 'SingularDemonstrative', range.start, range.end,
+      'Use a singular verb with “this” or “that” here.', [preserveCase(verb, replacement)]);
+  }
+
+  checkAgreementAcrossPhrase(text, issues);
+  checkMissingTo(text, issues);
+  checkQuestionMarks(text, issues);
 
   for (const confused of findConfusedWords(text, wordPairs)) {
     addIssue(issues, text, 'ConfusedWord', confused.start, confused.end,
@@ -578,6 +674,13 @@ export function lintSupplementalGrammar(
     if (/^\p{Lu}/u.test(match[1] ?? '')) continue;
     const replacement = THIRD_PERSON_VERBS.get(verb.toLocaleLowerCase('en'));
     if (replacement === undefined) continue;
+    // "Each of the students has" is singular, but "both of the students have" is plural.
+    const start = match.index ?? 0;
+    const before = previousWord(text, start);
+    if (before !== undefined && PREPOSITIONS.has(before)) {
+      const plural = before === 'of' && /\b(?:most|both|all|many|few|several|some|two|three|four|five)\s+of\s+$/iu.test(text.slice(0, start));
+      if (!plural) continue;
+    }
     const range = verbRange(match, verb);
     addIssue(issues, text, 'PluralNounAgreement', range.start, range.end,
       'Use the plural verb form with a plural subject.', [preserveCase(verb, replacement)]);

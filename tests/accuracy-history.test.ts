@@ -39,7 +39,7 @@ function draw(rows: readonly Row[], report?: Readonly<{ value: number; splitVers
       birkbeck: set(report.value), wikipedia: set(report.value + 30), aalto: set(report.value + 10),
     }));
   }
-  execFileSync(process.execPath, [script, report === undefined ? '' : reportPath, history, out]);
+  execFileSync(process.execPath, [script, report === undefined ? '' : reportPath, history, out], { stdio: 'pipe' });
   return { rows: (JSON.parse(readFileSync(history, 'utf8')) as { rows: Row[] }).rows, svg: readFileSync(out, 'utf8') };
 }
 
@@ -93,7 +93,7 @@ describe('accuracy history', () => {
   });
 
   it('refuses a report from a run with datasets missing', () => {
-    expect(() => draw([row('v1.0.0', 40)], { value: 44, splitVersion: 2, partial: true })).toThrow();
+    expect(() => draw([row('v1.0.0', 40)], { value: 44, splitVersion: 2, partial: true })).toThrow(/datasets missing/u);
   });
 
   it('draws a history without a change of method as before', () => {

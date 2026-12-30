@@ -1,8 +1,10 @@
 const vocabulary = [
-  'Airbnb', 'Android', 'ChatGPT', 'Docker', 'GitHub', 'GitLab', 'GraphQL',
-  'iOS', 'iPad', 'iPhone', 'Kubernetes', 'LinkedIn', 'macOS', 'MongoDB',
-  'Netflix', 'OK', 'OpenAI', 'PostgreSQL', 'Shopify', 'SpaceX', 'Spotify',
-  'TikTok', 'TypeScript', 'WhatsApp', 'YouTube',
+  'Airbnb', 'Android', 'camelCase', 'ChatGPT', 'Docker', 'esbuild', 'Fortnite',
+  'GitHub', 'GitLab', 'GraphQL', 'iOS', 'iPad', 'iPhone', 'Kubernetes', 'LinkedIn',
+  'loadout', 'loadouts', 'macOS', 'modlist', 'modlists', 'modpack', 'modpacks',
+  'MongoDB', 'Netflix', 'OK', 'OpenAI', 'PascalCase', 'PostgreSQL', 'questline',
+  'questlines', 'Shopify', 'SpaceX', 'Spotify', 'TikTok', 'TypeScript', 'Valorant',
+  'virtualenv', 'WhatsApp', 'YouTube',
 ] as const;
 
 export const POPULAR_VOCABULARY: readonly string[] = Object.freeze([...vocabulary]);

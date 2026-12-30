@@ -14,10 +14,18 @@ export type SettingsCardProps = Readonly<{
   onSave: (next: TypeCheckSettings) => Promise<boolean>;
 }>;
 
-export function Toggle(props: Readonly<{ enabled: boolean; label: string; onToggle: () => void; disabled?: boolean }>): React.JSX.Element {
+export function Toggle(props: Readonly<{
+  enabled: boolean;
+  label: string;
+  onToggle: () => void;
+  disabled?: boolean;
+  describedBy?: string;
+  testId?: string;
+}>): React.JSX.Element {
   return (
     <button className={`toggle ${props.enabled ? 'on' : ''}`} type="button" role="switch"
-      aria-checked={props.enabled} aria-label={props.label} onClick={props.onToggle} disabled={props.disabled} />
+      aria-checked={props.enabled} aria-label={props.label} aria-describedby={props.describedBy}
+      data-testid={props.testId} onClick={props.onToggle} disabled={props.disabled} />
   );
 }
 
@@ -67,21 +75,21 @@ export function CheckingChoices({ settings, saving, onSave }: SettingsCardProps)
   return (
     <>
       <div className="card stack">
-        <div><h3>What to check</h3><p className="muted">Turn off any kind of mistake you don't want underlined.</p></div>
+        <h3>What to check</h3>
         {CHECK_ROWS.map(([kind, label, hint]) => (
           <ToggleRow key={kind} inCard label={label} hint={hint} enabled={settings.checks[kind]} disabled={locked}
             onToggle={() => void onSave({ ...settings, checks: { ...settings.checks, [kind]: !settings.checks[kind] } })} />
         ))}
       </div>
-      <div className="card stack">
-        <div><h3>Extra checks</h3><p className="muted">A matter of taste, so they are off unless you want them.</p></div>
+      <details className="card extra-checks">
+        <summary><h3>Extra checks</h3><p className="muted">Oxford commas and long sentences</p></summary>
         {EXTRA_ROWS.map(([extra, label, hint]) => (
           <ToggleRow key={extra} inCard label={label} hint={hint} enabled={settings.extraChecks[extra]} disabled={locked}
             onToggle={() => void onSave({
               ...settings, extraChecks: { ...settings.extraChecks, [extra]: !settings.extraChecks[extra] },
             })} />
         ))}
-      </div>
+      </details>
       <div className="card">
         <h3>Rules you turned off</h3>
         <p className="muted">Choose “Stop checking this” on a suggestion to add its rule here.</p>

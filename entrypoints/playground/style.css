@@ -11,7 +11,7 @@
 
 * { box-sizing: border-box; }
 ::selection { background: rgb(30 111 217 / .2); }
-body { margin: 0; min-width: 320px; background: var(--ground); }
+body { margin: 0; background: var(--ground); }
 /* The page fills the window: the writing box takes all the room the examples panel leaves. */
 main { min-height: 100vh; padding: 40px clamp(16px, 4vw, 56px); }
 .intro p { max-width: 62ch; }
@@ -33,7 +33,7 @@ label { display: block; font-size: 13px; font-weight: 650; }
 .editor-wrap { position: relative; flex: 1; display: flex; margin-top: 8px; border-radius: 6px; background: var(--paper); }
 .ghost { position: absolute; inset: 0; overflow: hidden; border: 1px solid transparent; padding: 16px 20px;
   font: 17px/1.6 var(--face); white-space: pre-wrap; overflow-wrap: break-word; scrollbar-gutter: stable;
-  color: var(--ink-2); opacity: .45; pointer-events: none; }
+  color: var(--ink-2); opacity: .88; pointer-events: none; }
 .ghost-typed { color: transparent; }
 
 textarea {
@@ -92,6 +92,10 @@ h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 .current dd[data-some="true"] { color: var(--spelling); }
 .bests { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--hair); }
 .bests-head { display: flex; align-items: baseline; justify-content: space-between; }
+#history summary { cursor: pointer; font-size: 15px; font-weight: 650; padding: 6px 0; }
+#history summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#history .bests-count { margin-left: 8px; }
+#history h3 { margin-top: 12px; }
 .bests h3 { margin: 0; font-size: 15px; font-weight: 700; }
 .bests dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 12px 0 0; }
 .bests dl div { display: flex; flex-direction: column-reverse; gap: 2px; }
@@ -113,11 +117,14 @@ h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 @media (max-width: 860px) {
-  main, main:has(.workspace[data-panel="hidden"]) { grid-template-columns: 1fr; grid-template-rows: auto; padding: 40px 16px; }
+  main, main:has(.workspace[data-panel="hidden"]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding: 24px 16px; }
   textarea { min-height: 220px; }
-  /* On a phone the test panel sits between the title and the box. */
-  .test-panel { grid-column: 1; grid-row: 2; margin-top: 28px; }
-  .writing { grid-row: 3; margin-top: 28px; }
+  .writing { grid-row: 2; margin-top: 20px; }
+  .test-panel { grid-column: 1; grid-row: 3; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--hair); }
+  [data-panel="hidden"] .test-head h2 { display: block; }
+  [data-panel="hidden"] .panel-toggle { margin-top: -6px; }
+  .panel-toggle svg { transform: rotate(-90deg); }
+  [data-panel="hidden"] .panel-toggle svg { transform: rotate(90deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {

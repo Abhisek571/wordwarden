@@ -1,10 +1,11 @@
 import { issueMatchesText } from '#/core/issue-ranges';
 import { UNDERLINE_KINDS, type ColorVision, type CustomUnderlines, type FixEffect, type OpenSuggestions } from '#/core/settings';
 import { pageZoom, visibleArea } from '#/editors/page-geometry';
-import type { EditorAdapter, IssueCategory, TextRange, WritingIssue } from '#/core/types';
+import type { EditorAdapter, IssueCategory, RangeRects, TextRange, WritingIssue } from '#/core/types';
 
 export type OverlayActions = Readonly<{
   apply(issue: WritingIssue, replacement: string): void;
+  ignoreOnce(issue: WritingIssue): void;
   ignoreAlways(issue: WritingIssue): void;
   addWord(issue: WritingIssue): void;
   /** Stops checking the issue's rule everywhere. */
@@ -14,9 +15,9 @@ export type OverlayActions = Readonly<{
 export type BadgeState = 'checking' | 'clear' | 'issues';
 
 export type TypeCheckOverlay = Readonly<{
-  renderIssues(adapter: EditorAdapter, issues: readonly WritingIssue[]): void;
-  showBadge(editorRect: DOMRect, state: BadgeState, count: number): void;
-  moveBadge(editorRect: DOMRect): void;
+  renderIssues(adapter: EditorAdapter, issues: readonly WritingIssue[], measured?: RangeRects): void;
+  showBadge(field: HTMLElement | DOMRect, state: BadgeState, count: number): void;
+  moveBadge(field: HTMLElement | DOMRect): void;
   hideBadge(): void;
   closeIssuePopover(): boolean;
   /** Opens the card for the issue under the writer's cursor, or closes a card the cursor has left. */
@@ -80,8 +81,10 @@ const OVERLAY_STYLES = `
   .dot { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 1px solid var(--cat);
     box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 3px var(--cat); }
   .summary .dot { box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 3px var(--cat); }
-  .category { flex: none; color: color-mix(in srgb, var(--cat) 72%, var(--paper)); font-size: 13px; font-weight: 650; }
-  .summary { --dim: color-mix(in srgb, var(--paper) 58%, var(--ink)); }
+  .category { flex: none; font-size: 13px; font-weight: 650; }
+  .summary { --dim: color-mix(in srgb, var(--paper) 76%, var(--ink)); }
+  /* The card and its host field can use different colour schemes. */
+  .summary .category { color: color-mix(in srgb, var(--cat) 42%, var(--paper)); }
   .popover-header button.close { margin-left: auto; margin-right: -4px; flex: none; width: 24px; height: 24px; color: var(--dim); }
   .popover-header button.close:hover { background: color-mix(in srgb, var(--paper) 14%, var(--ink)); color: var(--paper); }
   .fix { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; margin-left: 4px; min-width: 0;
@@ -92,23 +95,26 @@ const OVERLAY_STYLES = `
   .preview { margin: 2px 0 0; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; }
   .preview b { color: var(--paper); font-weight: 700; text-decoration: underline; text-underline-offset: 3px;
     text-decoration-color: var(--dim); }
-  .options-label { margin: 8px 0 0; color: var(--ink-2); font-size: 12px; font-weight: 650; }
-  .replacements { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+  .replacements { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
   button.action { appearance: none; border: 1px solid var(--hair); border-radius: 4px; background: transparent;
-    color: var(--ink); padding: 4px 12px; min-height: 28px; font: 500 13px/1.3 var(--face); cursor: pointer;
+    color: var(--ink); padding: 4px 12px; font: 600 14px/1.3 var(--face); cursor: pointer;
     transition: border-color .12s ease-out, background-color .12s ease-out; }
   button.action:hover { border-color: var(--ink-2); background: var(--wash); }
-  button.action { font-weight: 600; font-size: 14px; }
-  button.action.current { border-color: var(--ink-2); }
+  button.action { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+    max-width: 100%; min-height: 34px; overflow-wrap: anywhere; flex: 1 1 auto; }
+  button.action.current { flex-basis: 100%; background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  button.action.current:hover { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); }
+  .action kbd { flex: none; font: 500 12px/1.4 var(--face); white-space: nowrap; }
+  .summary button.close:focus-visible { outline-color: var(--paper); outline-offset: -2px; }
   button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   button:disabled { cursor: progress; opacity: .6; }
   .message { margin: 6px 0 0; color: var(--ink-2); max-width: 60ch; }
   button.close { appearance: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0;
     border-radius: 4px; background: transparent; color: var(--ink-2); padding: 0; cursor: pointer; }
   button.close:hover { background: var(--wash); color: var(--ink); }
-  .secondary { display: flex; gap: 4px 16px; margin-top: 6px; flex-wrap: wrap; }
+  .secondary { display: flex; gap: 2px 16px; margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--hair); flex-wrap: wrap; }
   button.link { appearance: none; border: 0; background: transparent; color: var(--ink-2); padding: 2px 0;
-    font: 500 12px/1.3 var(--face); cursor: pointer; text-underline-offset: 3px; }
+    min-height: 28px; font: 500 13px/1.3 var(--face); cursor: pointer; text-underline-offset: 3px; }
   button.link:hover { color: var(--ink); text-decoration: underline; }
 
   .badge { appearance: none; position: fixed; width: 24px; height: 24px; border: 0; border-radius: 50%;
@@ -335,6 +341,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
   let shortcutLabel: string | null = null;
   let fixEffect: FixEffect = 'waves';
   let badgeShown = true;
+  let badgeRequest: Readonly<{ field: HTMLElement | DOMRect; state: BadgeState; count: number }> | null = null;
   let openSuggestions: OpenSuggestions = 'hover';
   let popoverElement: HTMLElement | null = null;
   let statusElement: HTMLElement | null = null;
@@ -368,7 +375,9 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
 
   function closeIssuePopover(): boolean {
     if (popoverElement === null) return false;
+    const editor = popoverElement.contains(shadow.activeElement) ? currentAdapter?.element : null;
     closePopover();
+    if (editor?.isConnected) editor.focus({ preventScroll: true });
     return true;
   }
 
@@ -412,7 +421,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     const close = button('', 'close', 'close-suggestion');
     close.append(icon('close'));
     close.setAttribute('aria-label', 'Close suggestion');
-    close.addEventListener('click', closePopover);
+    close.addEventListener('click', closeIssuePopover);
     const header = document.createElement('div');
     header.className = 'popover-header';
     header.append(dot, category);
@@ -455,9 +464,6 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
       }
       showFix(best);
 
-      const label = document.createElement('p');
-      label.className = 'options-label';
-      label.textContent = 'Options';
       const options = document.createElement('div');
       options.className = 'replacements';
       for (const replacement of replacements) {
@@ -475,24 +481,43 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
           closePopover();
           frank(anchor);
         });
-        if (shortcutLabel !== null) option.title = `${shortcutLabel}+${options.childElementCount + 1}`;
+        updateShortcut(option, options.childElementCount);
         options.append(option);
       }
       optionButtons = [...options.querySelectorAll<HTMLButtonElement>('button')];
-      popover.append(label, options);
+      options.addEventListener('keydown', (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        if (!step || !(event.target instanceof HTMLButtonElement)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const index = optionButtons.indexOf(event.target);
+        optionButtons[(index + step + optionButtons.length) % optionButtons.length]?.focus();
+      });
+      popover.append(options);
     }
     header.append(close);
     const explanation = issueExplanation(issue);
     if (explanation !== null) {
       const message = document.createElement('p');
       message.className = 'message';
+      message.id = 'issue-explanation';
+      popover.setAttribute('aria-describedby', message.id);
       message.textContent = explanation;
       summary.after(message);
     }
 
     const secondary = document.createElement('div');
     secondary.className = 'secondary';
-    // Moving away already closes the card, so there is no separate one-off dismiss.
+    const once = button('Ignore once', 'link', 'ignore-once');
+    once.title = 'Hide this suggestion until the next edit';
+    once.addEventListener('click', () => {
+      // Focusing the editor can queue another check. Record the dismissal before that happens.
+      const editor = currentAdapter?.element;
+      actions.ignoreOnce(issue);
+      closePopover();
+      if (editor?.isConnected) editor.focus({ preventScroll: true });
+    });
     const ignoreAlways = button('Add to ignore list', 'link', 'ignore-always');
     ignoreAlways.addEventListener('click', () => {
       actions.ignoreAlways(issue);
@@ -503,7 +528,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
       actions.addWord(issue);
       closePopover();
     });
-    secondary.append(ignoreAlways);
+    secondary.append(once, ignoreAlways);
     if (issue.category === 'spelling') secondary.append(addWord);
     // The misspelling rule is all of spelling, which has its own switch in Settings.
     if (issue.ruleId !== 'SpellCheck') {
@@ -514,6 +539,10 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
       });
       secondary.append(stopRule);
     }
+    popover.addEventListener('focusin', () => {
+      cancelHoverClose();
+      popoverPinned = true;
+    });
     popover.addEventListener('pointerenter', cancelHoverClose);
     popover.addEventListener('pointerleave', scheduleHoverClose);
     popover.append(secondary);
@@ -580,8 +609,10 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
   }
 
   function setBadgeShown(shown: boolean): void {
+    if (badgeShown === shown) return;
     badgeShown = shown;
-    if (!shown) hideBadge();
+    if (!shown) removeBadge();
+    else if (badgeRequest) showBadge(badgeRequest.field, badgeRequest.state, badgeRequest.count);
   }
 
   function setOpenSuggestions(way: OpenSuggestions): void {
@@ -605,7 +636,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
       : `${Math.max(VIEWPORT_MARGIN, Math.min(below, window.innerHeight - VIEWPORT_MARGIN - height))}px`;
   }
 
-  function renderIssues(adapter: EditorAdapter, issues: readonly WritingIssue[]): void {
+  function renderIssues(adapter: EditorAdapter, issues: readonly WritingIssue[], measured?: RangeRects): void {
     currentAdapter = adapter;
     host.dataset.surface = surfaceOf(adapter.element);
     markTargets = [];
@@ -634,7 +665,7 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
         rect.right > bounds.left && rect.left < bounds.right
       ));
     // Measured before any underline is added, so the page is laid out once rather than once per issue.
-    const issueRects = adapter.rangesToRects(issues.map((issue) => issue.range));
+    const issueRects = measured ?? adapter.rangesToRects(issues.map((issue) => issue.range));
     for (const [index, issue] of issues.entries()) {
       // A pinned card stays while its issue does, even scrolled out of sight; a hover card needs its word on screen.
       if (issue.id === openIssueId && popoverPinned) openIssueShown = true;
@@ -752,7 +783,8 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     const label = `${CATEGORY_LABELS[issue.category]}: ${issue.originalText}.`;
     if (best === undefined) return `${label} ${issue.message}`;
     const fix = spacingChange(issue.originalText, best)?.action ?? (best.length === 0 ? 'Remove it' : `Suggestion: ${best}`);
-    return `${label} ${fix}.${shortcutLabel === null ? '' : ` ${shortcutLabel}+1 applies it.`}`;
+    const explanation = issueExplanation(issue);
+    return `${label} ${fix}.${explanation ? ` ${explanation}` : ''}${shortcutLabel === null ? '' : ` ${shortcutLabel}+1 applies it.`}`;
   }
 
   function applyOption(index: number): boolean {
@@ -762,8 +794,26 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     return true;
   }
 
+  function updateShortcut(option: HTMLButtonElement, index: number): void {
+    option.querySelector('kbd')?.remove();
+    if (shortcutLabel === null) {
+      option.removeAttribute('aria-keyshortcuts');
+      option.removeAttribute('title');
+      return;
+    }
+    const shortcut = document.createElement('kbd');
+    shortcut.textContent = `${shortcutLabel}+${index + 1}`;
+    shortcut.setAttribute('aria-hidden', 'true');
+    option.setAttribute('aria-keyshortcuts', shortcut.textContent);
+    option.title = shortcut.textContent;
+    option.append(shortcut);
+  }
+
   function setApplyShortcut(label: string | null): void {
+    if (shortcutLabel === label) return;
     shortcutLabel = label;
+    optionButtons.forEach(updateShortcut);
+    if (popoverElement && popoverAnchor) positionPopover(popoverElement, popoverAnchor);
   }
 
   function clear(): void {
@@ -788,7 +838,9 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     badge.style.top = `${Math.round(editorRect.bottom - size - inset)}px`;
   }
 
-  function showBadge(editorRect: DOMRect, state: BadgeState, count: number): void {
+  function showBadge(field: HTMLElement | DOMRect, state: BadgeState, count: number): void {
+    // Keep the latest state for a live opt-in, without measuring the field on every key while hidden.
+    badgeRequest = { field, state, count };
     if (!badgeShown) return;
     if (badgeElement === null) {
       const badge = button('', 'badge', 'status-badge');
@@ -817,14 +869,19 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
     if (state === 'clear') badgeElement.append(icon('check'));
     badgeElement.setAttribute('aria-label', `Wordwarden: ${label}`);
     badgeElement.title = `Wordwarden: ${label}`;
-    placeBadge(badgeElement, editorRect);
+    moveBadge(field);
   }
 
-  function moveBadge(editorRect: DOMRect): void {
-    if (badgeElement !== null) placeBadge(badgeElement, editorRect);
+  function moveBadge(field: HTMLElement | DOMRect): void {
+    if (badgeElement !== null) placeBadge(badgeElement, field instanceof HTMLElement ? visibleArea(field) : field);
   }
 
   function hideBadge(): void {
+    badgeRequest = null;
+    removeBadge();
+  }
+
+  function removeBadge(): void {
     badgeElement?.remove();
     badgeElement = null;
     delete host.dataset.state;

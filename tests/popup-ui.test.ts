@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type TypeCheckSettings } from '#/core/settings';
 import { localDay } from '#/core/typing-stats';
 
@@ -30,10 +30,8 @@ vi.mock('#/ui/settings-update', () => ({ updateSettings }));
 // Waits until the popup has either loaded its settings or reported that it could not.
 async function renderPopup(): Promise<void> {
   document.body.innerHTML = '<div id="root"></div>';
-  await import('../entrypoints/popup/main');
   await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
+    await import('../entrypoints/popup/main');
   });
   await vi.waitFor(() => {
     const text = document.body.textContent ?? '';
@@ -43,10 +41,15 @@ async function renderPopup(): Promise<void> {
 
 describe('popup UI', () => {
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.resetModules();
     vi.clearAllMocks();
     query.mockResolvedValue([{ url: 'https://example.com/editor' }]);
     storageGet.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('shows a failed load and retries it', async () => {
@@ -98,6 +101,16 @@ describe('popup UI', () => {
     expect(globalToggle?.disabled).toBe(false);
   });
 
+  it('explains how to start tracking instead of showing empty metrics', async () => {
+    sendMessage.mockResolvedValueOnce({ ok: true, settings });
+    await renderPopup();
+    const section = document.querySelector('[data-testid="typing-today"]');
+    expect(section?.textContent).toContain('Start typing');
+    expect(section?.querySelector('dd')).toBeNull();
+    expect(document.querySelector('[aria-label="Check example.com"]')?.getAttribute('aria-describedby')).toBe('page-status');
+    expect(document.getElementById('page-status')?.textContent).toBe('Checking text boxes on this site.');
+  });
+
   it('shows typing speed and accuracy, and hides them when turned off', async () => {
     storageGet.mockResolvedValue({
       'typecheck.typing-stats.v1': { day: localDay(), characters: 1000, typingMs: 240_000, mistakes: 10 },
@@ -106,6 +119,7 @@ describe('popup UI', () => {
     await renderPopup();
     expect(document.querySelector('[data-testid="today-wpm"]')?.textContent).toBe('50');
     expect(document.querySelector('[data-testid="today-accuracy"]')?.textContent).toBe('95%');
+    expect(document.querySelector('[data-testid="typing-today"]')?.textContent).toContain('Estimated accuracy');
     expect(document.querySelector('[data-testid="dialect"]')).toBeNull();
 
     vi.resetModules();

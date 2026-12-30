@@ -1,16 +1,27 @@
 import type { WritingIssue } from './types';
 
-function rangesOverlap(left: WritingIssue, right: WritingIssue): boolean {
-  return left.range.start < right.range.end && right.range.start < left.range.end;
+/** Index of the first issue starting beyond the given offset, in document order. */
+function firstStartingAfter(sorted: readonly WritingIssue[], offset: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const issue = sorted[middle];
+    if (issue !== undefined && issue.range.start <= offset) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
-function touchesSpellingRange(issue: WritingIssue, spellingIssue: WritingIssue): boolean {
-  if (rangesOverlap(issue, spellingIssue)) return true;
-
-  const isInsertion = issue.range.start === issue.range.end;
-  return isInsertion &&
-    issue.range.start >= spellingIssue.range.start &&
-    issue.range.start <= spellingIssue.range.end;
+/** Index nested ranges so each lookup gives the farthest end among issues starting at or before an offset. */
+function indexRangeEnds(issues: readonly WritingIssue[]): (offset: number) => number {
+  const sorted = [...issues].sort((left, right) => left.range.start - right.range.start);
+  let farthest = -1;
+  const ends = sorted.map(({ range }) => {
+    farthest = Math.max(farthest, range.end);
+    return farthest;
+  });
+  return (offset) => ends[firstStartingAfter(sorted, offset) - 1] ?? -1;
 }
 
 export function issueMatchesText(issue: WritingIssue, text: string): boolean {
@@ -32,27 +43,21 @@ const SPECIFIC_RULES: ReadonlySet<string> = new Set([
   'MassNouns', 'NotablePlaces', 'OpenCompounds', 'PluralDecades', 'RegularIrregulars', 'Theres',
 ]);
 
-function contains(outer: WritingIssue, inner: WritingIssue): boolean {
-  return outer.range.start <= inner.range.start && inner.range.end <= outer.range.end;
-}
-
 export function excludeIssuesOverlappingSpelling(
   issues: readonly WritingIssue[],
 ): readonly WritingIssue[] {
-  const specific = issues.filter((issue) => (
+  const specificEnd = indexRangeEnds(issues.filter((issue) => (
     issue.category !== 'spelling' && SPECIFIC_RULES.has(issue.ruleId) && issue.replacements.length > 0
+  )));
+  const candidates = issues.filter(({ category, range }) => (
+    category !== 'spelling' || specificEnd(range.start) < range.end
   ));
-  const spellingIssues = issues.filter((issue) => (
-    issue.category === 'spelling' && !specific.some((rule) => contains(rule, issue))
-  ));
-  return Object.freeze(
-    issues.filter(
-      (issue) =>
-        spellingIssues.includes(issue) ||
-        (issue.category !== 'spelling' &&
-          !spellingIssues.some((spellingIssue) => touchesSpellingRange(issue, spellingIssue))),
-    ),
-  );
+  const spellingEnd = indexRangeEnds(candidates.filter((issue) => issue.category === 'spelling'));
+  return Object.freeze(candidates.filter(({ category, range: { start, end } }) => {
+    if (category === 'spelling') return true;
+    // An insertion touches both edges of a misspelling. Other ranges can sit next to it.
+    return start === end ? spellingEnd(start) < start : spellingEnd(end - 1) <= start;
+  }));
 }
 
 /** Prefer the most specific actionable range when analyzers report overlaps. */
@@ -66,9 +71,17 @@ export function resolveOverlappingIssues(issues: readonly WritingIssue[]): reado
   });
   const kept: WritingIssue[] = [];
   for (const issue of sorted) {
-    if (issue.category === 'style' || !kept.some((candidate) => candidate.category !== 'style' && rangesOverlap(candidate, issue))) {
+    // Style suggestions come last and can overlap any fix.
+    if (issue.category === 'style') {
       kept.push(issue);
+      continue;
     }
+    // Kept fixes are disjoint, so the last one starting before this end also ends farthest right.
+    // Insertions are processed first and can share an offset.
+    const { start, end } = issue.range;
+    const index = firstStartingAfter(kept, start === end ? start : end - 1);
+    const previous = kept[index - 1];
+    if (previous === undefined || previous.range.end <= start) kept.splice(index, 0, issue);
   }
   return Object.freeze(kept.sort((left, right) => left.range.start - right.range.start || left.range.end - right.range.end));
 }

@@ -13,7 +13,8 @@ export type AnalysisSection = Readonly<{
 
 function splitAtLogicalBoundaries(text: string): readonly TextRange[] {
   const boundaries: number[] = [];
-  for (const match of text.matchAll(/(?:[.!?]+\s+|[;:]\s+|,\s+(?=(?:and|but|or|so|yet|for|nor)\b))/giu)) {
+  // Only the last mark before whitespace matters. Matching a whole run retries every suffix when no space follows.
+  for (const match of text.matchAll(/(?:[.!?;:]\s+|,\s+(?=(?:and|but|or|so|yet|for|nor)\b))/giu)) {
     boundaries.push((match.index ?? 0) + match[0].length);
   }
   const ranges: TextRange[] = [];

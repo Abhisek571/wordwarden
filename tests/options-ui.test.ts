@@ -17,13 +17,7 @@ afterEach(() => {
 });
 
 async function waitFor(assertion: () => void): Promise<void> {
-  const deadline = Date.now() + 500;
-  let failure: unknown;
-  do {
-    try { assertion(); return; } catch (error) { failure = error; }
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  } while (Date.now() < deadline);
-  throw failure;
+  await vi.waitFor(assertion, { timeout: 5_000 });
 }
 
 async function renderOptions(): Promise<void> {
@@ -33,6 +27,26 @@ async function renderOptions(): Promise<void> {
 }
 
 describe('options settings UI', () => {
+  it('also deletes the typing panel preference when clearing all data', async () => {
+    const key = 'wordwarden-playground-panel';
+    localStorage.setItem(key, 'hidden');
+    vi.stubGlobal('confirm', () => true);
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined);
+    runtimeRequest.mockResolvedValue({ ok: true, settings: DEFAULT_SETTINGS });
+    try {
+      await renderOptions();
+      await vi.waitFor(() => expect(document.querySelector('button.danger')).not.toBeNull());
+      document.querySelector<HTMLButtonElement>('button.danger')?.click();
+      await vi.waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+      expect(runtimeRequest).toHaveBeenCalledWith({ type: 'data:clear' });
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      reload.mockRestore();
+      vi.unstubAllGlobals();
+      localStorage.removeItem(key);
+    }
+  });
+
   it('shows a failed settings load and retries it', async () => {
     runtimeRequest
       .mockRejectedValueOnce(new Error('Storage unavailable'))
@@ -66,6 +80,9 @@ describe('options settings UI', () => {
     green.dispatchEvent(new Event('input', { bubbles: true }));
     const sample = document.querySelector<HTMLElement>('[data-testid="underline-spelling"] .underline-sample');
     await waitFor(() => expect(sample?.style.borderBottom).toContain('#d3c82f'));
+    const preview = document.querySelector<HTMLElement>('[data-testid="underline-preview"] .spelling');
+    expect(preview?.style.borderBottom).toContain('#d3c82f');
+    expect(updateSettings).not.toHaveBeenCalled();
     document.querySelector<HTMLButtonElement>('[data-testid="apply-underlines"]')?.click();
 
     await waitFor(() => expect(updateSettings).toHaveBeenCalled());
@@ -204,6 +221,33 @@ describe('choosing what is checked and where', () => {
     select.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  it('finds checks in a collapsed group without changing a setting or losing a draft', async () => {
+    await openWith({});
+    const search = control<HTMLInputElement>('[aria-label="Search settings"]');
+    const entry = control<HTMLInputElement>('[data-testid="site-entry"]');
+    type(entry, 'pending.example');
+    const extra = control<HTMLDetailsElement>('details.extra-checks');
+    expect(extra.open).toBe(false);
+    type(search, '  OXFORD  ');
+    await waitFor(() => expect(control('.settings-results button').textContent).toBe('Oxford comma'));
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await waitFor(() => expect(extra.open).toBe(true));
+    expect(document.activeElement?.textContent).toBe('Oxford comma');
+    expect(entry.value).toBe('pending.example');
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('announces no matching settings and restores section links on Escape', async () => {
+    await openWith({});
+    const search = control<HTMLInputElement>('[aria-label="Search settings"]');
+    expect(control('.settings-nav [aria-current="location"]').textContent).toBe('Checking');
+    type(search, 'pending.example');
+    await waitFor(() => expect(control('.settings-nav [role="status"]').textContent).toContain('No matching settings'));
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await waitFor(() => expect(search.value).toBe(''));
+    expect(control('.settings-nav [aria-current="location"]').textContent).toBe('Checking');
+  });
+
   it('switches one kind of mistake off and keeps the rest', async () => {
     await openWith({});
     control('[role="switch"][aria-label="Punctuation"]').click();
@@ -218,6 +262,7 @@ describe('choosing what is checked and where', () => {
   it('switches an extra check on', async () => {
     await openWith({});
     const toggle = control('[role="switch"][aria-label="Long sentences"]');
+    control('details.extra-checks summary').click();
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     toggle.click();
     expect((await saved()).extraChecks).toEqual({ oxfordComma: false, longSentences: true });

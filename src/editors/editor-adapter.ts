@@ -2,11 +2,12 @@ import type {
   ApplyResult,
   EditorAdapter,
   EditorSnapshot,
+  RangeRects,
   TextRange,
 } from '#/core/types';
 import { closestSupportedEditor, type SupportedEditor } from './editor-detection';
 import { pageZoom } from './page-geometry';
-import { buildTextModel, isUnlockedRange, rangeForOffsets, selectionOffset } from './dom-offsets';
+import { buildTextModel, rangeForOffsets, selectionOffset } from './dom-offsets';
 
 const ids = new WeakMap<HTMLElement, string>();
 let nextId = 1;
@@ -162,13 +163,19 @@ function applyTextControl(
   replacement: string,
   revision: number,
 ): ApplyResult {
+  const before = element.value;
   element.focus();
-  if (!canWrite(element)) return Object.freeze({ applied: false, revision });
+  if (!canWrite(element) || element.value !== before) return Object.freeze({ applied: false, revision });
+  // Browsers can truncate insertText at maxlength and still report success.
+  const expected = before.slice(0, range.start) + replacement + before.slice(range.end);
+  if (element.maxLength >= 0 && expected.length > element.maxLength) {
+    return Object.freeze({ applied: false, revision });
+  }
   element.setSelectionRange(range.start, range.end);
   // Native insertion preserves undo history and emits the host's input event.
   // Do not fall back to setRangeText: it can corrupt the existing undo stack.
   const applied = element.ownerDocument.execCommand('insertText', false, replacement);
-  if (!applied) return Object.freeze({ applied: false, revision });
+  if (!applied || element.value !== expected) return Object.freeze({ applied: false, revision });
   return Object.freeze({ applied: true, revision: revision + 1 });
 }
 
@@ -200,8 +207,7 @@ const SELECT_ATTEMPTS = 3;
 const REDRAW_WAIT_MS = 300;
 const REDRAW_POLL_MS = 25;
 
-function selectionMatches(selection: Selection, element: HTMLElement, range: TextRange): boolean {
-  const expected = rangeForOffsets(element, range);
+function selectionMatches(selection: Selection, expected: Range | null): boolean {
   if (expected === null || selection.rangeCount !== 1) return false;
   const actual = selection.getRangeAt(0);
   // The same spot can be written as different nodes and offsets, so compare the text and check the two overlap.
@@ -328,8 +334,10 @@ async function selectWord(
     selection.removeAllRanges();
     selection.addRange(domRange);
     await selectionSettled(element.ownerDocument);
-    if (writer.edited() || !canWrite(element) || buildTextModel(element).text !== text) return false;
-    if (selectionMatches(selection, element, range)) return true;
+    if (writer.edited() || !canWrite(element)) return false;
+    const model = buildTextModel(element);
+    if (model.text !== text) return false;
+    if (selectionMatches(selection, rangeForOffsets(element, range, model))) return true;
   }
   return false;
 }
@@ -344,7 +352,8 @@ function dispatchInsertText(element: HTMLElement, replacement: string): void {
   }));
 }
 
-function contentEditableRects(element: HTMLElement, ranges: readonly TextRange[]): readonly (readonly DOMRect[])[] {
+function contentEditableRects(element: HTMLElement, ranges: readonly TextRange[]): RangeRects {
+  if (ranges.length === 0) return Object.freeze([]);
   const model = buildTextModel(element);
   const measured = element.ownerDocument.createRange();
   return Object.freeze(ranges.map((range) => {
@@ -356,13 +365,10 @@ function contentEditableRects(element: HTMLElement, ranges: readonly TextRange[]
 }
 
 // Text that takes up no room on screen is hidden (`display: none`) or a space the browser collapsed.
-function areEditableInContentEditable(element: HTMLElement, ranges: readonly TextRange[]): readonly boolean[] {
-  const model = buildTextModel(element);
-  const rects = contentEditableRects(element, ranges);
-  return Object.freeze(ranges.map((range, index) => (
-    isUnlockedRange(model, range) &&
-    (range.start === range.end || (rects[index] ?? []).some((rect) => rect.width > 0 && rect.height > 0))
-  )));
+function areEditableInContentEditable(ranges: readonly TextRange[], rects: RangeRects): readonly boolean[] {
+  return Object.freeze(ranges.map((range, index) =>
+    rects[index]?.some((rect) => rect.height > 0 && (rect.width > 0 || range.start === range.end)) ?? false
+  ));
 }
 
 /** Where the writer's cursor is, as a text offset, or null when it cannot be told. */
@@ -393,14 +399,14 @@ export function createEditorAdapter(element: SupportedEditor): EditorAdapter {
       element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
         ? textControlSnapshot(element, revision)
         : contentEditableSnapshot(element, revision),
-    rangesToRects: (ranges: readonly TextRange[]): readonly (readonly DOMRect[])[] =>
+    rangesToRects: (ranges: readonly TextRange[]): RangeRects =>
       element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
         ? textControlRects(element, ranges)
         : contentEditableRects(element, ranges),
-    areEditable: (ranges: readonly TextRange[]): readonly boolean[] =>
+    areEditable: (ranges: readonly TextRange[], rects?: RangeRects): readonly boolean[] =>
       element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
         ? Object.freeze(ranges.map(() => true))
-        : areEditableInContentEditable(element, ranges),
+        : areEditableInContentEditable(ranges, rects ?? contentEditableRects(element, ranges)),
     applySuggestion: (
       range: TextRange,
       replacement: string,

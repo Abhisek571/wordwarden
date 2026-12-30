@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, parseSettings, type TypeCheckSettings } from './setti
 import { TYPING_BESTS_KEY, TYPING_STATS_KEY, addTypingStats, parseTypingStats, type TypingStats, type TypingStatsDelta } from './typing-stats';
 
 const SETTINGS_KEY = 'typecheck.settings.v1';
+export const PLAYGROUND_PANEL_KEY = 'wordwarden-playground-panel';
 
 export async function loadSettings(): Promise<TypeCheckSettings> {
   const result = await browser.storage.local.get(SETTINGS_KEY);
@@ -14,8 +15,13 @@ export async function saveSettings(settings: TypeCheckSettings): Promise<void> {
   await browser.storage.local.set({ [SETTINGS_KEY]: settings });
 }
 
+/** Keep finished tests and resets in order across extension tabs and the background worker. */
+export function withTestRecordsLock(write: () => Promise<void>): Promise<void> {
+  return navigator.locks.request(TYPING_BESTS_KEY, write);
+}
+
 export async function clearSettings(): Promise<void> {
-  await browser.storage.local.remove([SETTINGS_KEY, TYPING_STATS_KEY, TYPING_BESTS_KEY]);
+  await withTestRecordsLock(() => browser.storage.local.remove([SETTINGS_KEY, TYPING_STATS_KEY, TYPING_BESTS_KEY]));
   await browser.storage.session.remove(RECENT_ERRORS_KEY);
 }
 

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { WritingIssue } from '#/core/types';
+import { rebaseIssuesAfterReplacement } from '#/core/issue-ranges';
 import type { WordwardenCore } from '#/engines/wordwarden-core';
 import { createProductionEngine } from './helpers/production-engine';
 
@@ -27,6 +28,16 @@ function applyFirst(text: string, issue: WritingIssue | undefined): string {
 }
 
 describe('the shipped engine', () => {
+  it('keeps each occurrence of a typo distinct when identical sections are reused', async () => {
+    const text = 'I saw a speling mistake in the last letter. '.repeat(35);
+    const issues = (await american.lint(text)).filter((issue) => issue.originalText === 'speling');
+    expect(issues).toHaveLength(35);
+    expect(new Set(issues.map((issue) => issue.id)).size).toBe(issues.length);
+    const applied = issues[10];
+    if (applied === undefined) throw new Error('missing repeated typo');
+    expect(rebaseIssuesAfterReplacement(issues, applied, 'spelling')).toHaveLength(34);
+  });
+
   it('keeps the flagged word when a fix inserts text after it', async () => {
     for (const [text, word, fixed] of [
       ['There are a lot people here.', 'lot', 'There are a lot of people here.'],

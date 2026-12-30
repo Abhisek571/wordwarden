@@ -7,6 +7,10 @@ import {
   type Page,
 } from '@playwright/test';
 import { resolve } from 'node:path';
+import { PAGE_STATUS_REQUEST } from '../../src/core/messages';
+import type { PageStatus } from '../../src/core/diagnostics';
+
+declare const chrome: typeof import('wxt/browser').browser;
 
 let context: BrowserContext | null = null;
 
@@ -42,6 +46,21 @@ async function clickShadowNode(
   );
 }
 
+// The status listener is installed only after the content script has loaded its settings.
+async function activeEditor(): Promise<PageStatus['editor'] | undefined> {
+  const worker = context?.serviceWorkers()[0];
+  if (!worker) throw new Error('Extension service worker is unavailable.');
+  return worker.evaluate(async (type) => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab?.id === undefined) return undefined;
+    // A tab still starting up has no receiver yet.
+    const status: PageStatus | undefined = await chrome.tabs.sendMessage(
+      tab.id, { type }, { frameId: 0 },
+    ).catch(() => undefined);
+    return status?.editor;
+  }, PAGE_STATUS_REQUEST);
+}
+
 function loadedExtensionId(): string {
   const worker = context?.serviceWorkers()[0];
   if (worker === undefined) throw new Error('Extension service worker is unavailable.');
@@ -63,6 +82,37 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await context?.close();
+});
+
+test('keeps underlines and suggestions when the default badge is switched off', async () => {
+  if (context === null) throw new Error('Extension browser context did not start.');
+  const settings = await context.newPage();
+  await settings.goto(`chrome-extension://${loadedExtensionId()}/options.html`);
+  const toggle = settings.getByRole('switch', { name: 'Badge in the text box' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(toggle).toBeEnabled();
+  await settings.reload();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  const { page, cdp } = await openFixture('no-badge', '<textarea id="field">This has a speling mistake.</textarea>');
+  await page.locator('#field').focus();
+  await marksAppear(cdp, 1);
+  expect(await shadowNodes(cdp, 'status-badge')).toHaveLength(0);
+  const [mark] = await shadowNodes(cdp, 'issue-mark');
+  await clickShadowNode(page, cdp, mark!);
+  await expect.poll(async () => (await shadowNodes(cdp, 'apply-suggestion')).length).toBeGreaterThan(0);
+  const [ignore] = await shadowNodes(cdp, 'ignore-once');
+  await clickShadowNode(page, cdp, ignore!);
+  await expect.poll(async () => (await shadowNodes(cdp, 'issue-mark')).length).toBe(0);
+  await expect(page.locator('#field')).toBeFocused();
+  await page.locator('#field').fill('This has a speling mistake again.');
+  await marksAppear(cdp, 1);
+  expect(await shadowNodes(cdp, 'status-badge')).toHaveLength(0);
+  await toggle.click();
+  await expect.poll(async () => (await shadowNodes(cdp, 'status-badge')).length).toBe(1);
+  await page.close();
+  await settings.close();
 });
 
 test('loads without touching sensitive fields', async () => {
@@ -274,7 +324,7 @@ test('reports success in an editor that draws the fix a moment later', async () 
   if (!button) throw new Error('Missing replacement.');
   await clickShadowNode(page, cdp, button);
   await expect(editor).toHaveText(/^Say hi (?!sda$)[a-z]{3,4}$/u);
-  await page.waitForTimeout(300);
+  await expect(page.locator('#typecheck-root')).toHaveAttribute('data-state', /^(clear|issues)$/u);
   expect(await shadowNodes(cdp, 'status')).toHaveLength(0);
   await page.close();
 });
@@ -379,9 +429,10 @@ test('does not annotate tokenized payment or OTP fields', async () => {
     otp.autocomplete = 'one-time-code';
     document.body.append(payment, otp);
   });
+  await expect.poll(activeEditor).toBe('none');
   for (const id of ['payment', 'otp']) {
     await page.locator(`#${id}`).fill('wrods and teh');
-    await page.waitForTimeout(800); // Longer than the checker debounce; absence must persist.
+    expect(await activeEditor()).toBe('none');
     expect(await shadowNodes(cdp, 'issue-mark')).toHaveLength(0);
     await expect(page.locator(`#${id}`)).toHaveValue('wrods and teh');
   }
@@ -504,6 +555,16 @@ test('opens the packaged typing test from the popup', async () => {
   expect(playground.url()).toBe(`chrome-extension://${extensionId}/playground.html`);
   await expect(playground.getByRole('heading', { name: 'Try your writing here.' })).toBeVisible();
   const editor = playground.locator('#editor');
+  await playground.setViewportSize({ width: 320, height: 640 });
+  await expect(editor).toBeInViewport();
+  await expect(playground.getByTestId('averages')).toBeHidden();
+  await expect(playground.getByTestId('current')).toBeHidden();
+  await playground.getByRole('button', { name: 'Start typing test' }).click();
+  await expect(playground.getByTestId('current')).toBeVisible();
+  await expect(editor).toBeFocused();
+  await playground.getByRole('button', { name: 'Stop test' }).click();
+  await expect(playground.getByTestId('current')).toBeHidden();
+  await playground.setViewportSize({ width: 1080, height: 740 });
   await editor.fill('wrods and teh');
   const cdp = await context.newCDPSession(playground);
   await cdp.send('DOM.enable');
@@ -554,7 +615,7 @@ test('leaves Alt+digit typed in another control alone while a card is open', asy
   await expect.poll(async () => (await shadowNodes(cdp, 'apply-suggestion')).length).toBeGreaterThan(0);
   await page.locator('#other').focus();
   await page.keyboard.press('Alt+1');
-  await page.waitForTimeout(300);
+  await expect(page.locator('#typecheck-root')).toHaveAttribute('data-state', 'clear');
   await expect(editor).toHaveValue('wrods and text');
   expect(await page.evaluate(() => document.activeElement?.id)).toBe('other');
   await page.close();
@@ -603,7 +664,7 @@ test('clears local data from the Settings page', async () => {
 
 test('leaves no trace on a page until a field is checked', async () => {
   const { page, cdp } = await openFixture('untouched', '<textarea id="field" style="width:400px;height:80px"></textarea><button>Away</button>');
-  await page.waitForTimeout(500);
+  await expect.poll(activeEditor).toBe('none');
   await expect(page.locator('#typecheck-root')).toHaveCount(0);
   await page.locator('#field').fill('Some wrods here.');
   await marksAppear(cdp, 1);
@@ -704,6 +765,33 @@ for (const [name, style] of [
   });
 }
 
+test('leaves the original text intact when a suggestion would exceed maxlength', async () => {
+  const text = 'This has a speling mistake.';
+  const { page, cdp } = await openFixture('length-limit',
+    `<textarea id="field" maxlength="${text.length}" style="width:500px;height:80px">${text}</textarea>`);
+  const field = page.locator('#field');
+  await field.focus();
+  await marksAppear(cdp, 1);
+  const [mark] = await shadowNodes(cdp, 'issue-mark');
+  await clickShadowNode(page, cdp, mark!);
+  await expect.poll(async () => (await shadowNodes(cdp, 'apply-suggestion')).length).toBeGreaterThan(0);
+  const [option] = await shadowNodes(cdp, 'apply-suggestion');
+  await clickShadowNode(page, cdp, option!);
+  await expect.poll(async () => (await shadowNodes(cdp, 'status')).length).toBe(1);
+  await expect(field).toHaveValue(text);
+  await page.close();
+});
+
+test('does not offer a correction across a locked image', async () => {
+  const { page, cdp } = await openFixture('inline-widget',
+    '<div id="field" contenteditable="true">This has a spe<span contenteditable="false"><img alt="badge"></span>ling mistake.</div>');
+  await page.locator('#field').focus();
+  await expect(page.locator('#typecheck-root')).toHaveAttribute('data-state', 'clear', { timeout: 10_000 });
+  expect(await shadowNodes(cdp, 'issue-mark')).toHaveLength(0);
+  await expect(page.locator('#field img')).toHaveCount(1);
+  await page.close();
+});
+
 test('skips hidden and locked text inside an editor', async () => {
   const { page, cdp } = await openFixture('locked', `
     <style>.gone { display: none }</style>
@@ -731,6 +819,7 @@ test('keeps what is typed while a slow editor takes a fix', async () => {
         setTimeout(() => {
           const typed = field.textContent.slice('Say wrods'.length);
           field.textContent = fixed + typed;
+          field.dataset.drawn = 'true';
           document.getSelection().collapse(field.firstChild, field.firstChild.length);
         }, 150);
       });
@@ -750,7 +839,8 @@ test('keeps what is typed while a slow editor takes a fix', async () => {
   const [option] = await shadowNodes(cdp, 'apply-suggestion');
   await clickShadowNode(page, cdp, option!);
   await page.keyboard.type(' now', { delay: 10 });
-  await page.waitForTimeout(700);
+  await expect(page.locator('#field')).toHaveAttribute('data-drawn', 'true');
+  await expect(page.locator('#typecheck-root')).toHaveAttribute('data-state', /^(clear|issues)$/u);
   await expect(page.locator('#field')).toHaveText(/ now$/u);
   expect(await page.evaluate(() => (window as unknown as { commands: string[] }).commands)).not.toContain('historyUndo');
   await page.close();
@@ -804,8 +894,14 @@ test('follows every choice of what to check, where, and how suggestions show', a
   const quad = (await cdp.send('DOM.getBoxModel', { nodeId: mark.nodeId })).model.border;
   const word = [((quad[0] ?? 0) + (quad[2] ?? 0)) / 2, ((quad[1] ?? 0) + (quad[5] ?? 0)) / 2] as const;
   await page.mouse.move(...word);
-  await page.waitForTimeout(600); // Longer than a hover needs; absence must persist.
-  expect(await card()).toBe(0);
+  // Observe the entire hover window, including a card that opens and closes again.
+  const started = performance.now();
+  let opened = false;
+  await expect.poll(async () => {
+    opened ||= await card() > 0;
+    return performance.now() - started;
+  }, { intervals: [50] }).toBeGreaterThan(600);
+  expect(opened).toBe(false);
   await page.mouse.click(...word);
   await expect.poll(card).toBe(1);
 
@@ -818,6 +914,11 @@ test('follows every choice of what to check, where, and how suggestions show', a
   await settings.getByRole('button', { name: 'Turn back on: “a” or “an”' }).click();
   await expect.poll(marks, { timeout: 10_000 }).toBe(1);
 
+  const search = settings.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('Oxford');
+  await search.press('Enter');
+  await expect(settings.getByRole('heading', { name: 'Oxford comma', exact: true })).toBeFocused();
+  await expect(settings.getByRole('switch', { name: 'Oxford comma' })).toBeInViewport();
   await flip('Oxford comma');
   await expect.poll(marks, { timeout: 10_000 }).toBe(2);
   await flip('Oxford comma');

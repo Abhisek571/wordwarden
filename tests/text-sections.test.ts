@@ -20,6 +20,14 @@ describe('long-text analysis sections', () => {
 });
 
 describe('section cuts', () => {
+  it('cuts after the last punctuation mark and skips long runs with no following space', () => {
+    const opening = 'Are you sure?!... ';
+    const rest = '.'.repeat(10_000) + 'com';
+    const sections = createAnalysisSections(opening + rest);
+    expect(sections.map(({ text, localRange }) => text.slice(localRange.start, localRange.end)))
+      .toEqual([opening, rest]);
+  });
+
   const filler = (length: number): string => 'word '.repeat(Math.ceil(length / 5)).slice(0, length);
 
   it('keeps a finding that starts in a section and ends in the next one', () => {

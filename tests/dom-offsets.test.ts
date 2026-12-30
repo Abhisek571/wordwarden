@@ -35,6 +35,19 @@ describe('contenteditable text model', () => {
     expect(rangeForOffsets(root, { start, end: start + 4 })?.toString()).toBe('bold');
   });
 
+  it('keeps corrections on their own side of a locked inline object', () => {
+    const root = editable('left<span contenteditable="false"><img alt="badge"></span>right');
+    expect(rangeForOffsets(root, { start: 2, end: 7 })).toBeNull();
+    expect(rangeForOffsets(root, { start: 0, end: 4 })?.endContainer).toBe(root.firstChild);
+    expect(rangeForOffsets(root, { start: 4, end: 9 })?.startContainer).toBe(root.lastChild);
+  });
+
+  it('rejects edits inside a locked mention and permits an explicitly reopened field', () => {
+    const root = editable('<span contenteditable="false">locked<b contenteditable="true">open</b></span>');
+    expect(rangeForOffsets(root, { start: 1, end: 3 })).toBeNull();
+    expect(rangeForOffsets(root, { start: 6, end: 10 })?.toString()).toBe('open');
+  });
+
   it('reads only up to a given text node with the same offsets as the whole text', () => {
     const root = editable('<div>First <b>line</b>.</div><div>Second <i>wrods</i> here.</div><p>Last.</p>');
     const whole = buildTextModel(root);
