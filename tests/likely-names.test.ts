@@ -16,6 +16,30 @@ describe('capitalised words in the middle of a sentence', () => {
     expect(await flagged('It features Diana Krall wearing a watch.', 'Krall')).toBe(false);
   });
 
+  it('keeps ordinary words from displacing part of a place name', async () => {
+    expect(await flagged('We visited Ho Chi Minh City last week.', 'Minh')).toBe(false);
+    expect(await flagged('We visited Ho Chi Minh city last week.', 'Minh')).toBe(false);
+    expect(await flagged('We visited Jeju Island last week.', 'Jeju')).toBe(false);
+    expect(await flagged('We crossed the Minh River yesterday.', 'Minh')).toBe(false);
+    expect(await flagged('She joined the North Amercia Division.', 'Amercia')).toBe(true);
+    expect(await flagged('I read The Quik Brown Fox.', 'Quik')).toBe(true);
+  });
+
+  it('recognises a surname after a title without treating a new sentence as a name', async () => {
+    expect(await flagged('I spoke to Dr. Krall last week.', 'Krall')).toBe(false);
+    expect(await flagged('I spoke to Mr. Minh last week.', 'Minh')).toBe(false);
+    expect(await flagged('I left. Wrods matter.', 'Wrods')).toBe(true);
+  });
+
+  it.each([
+    ['We reviewed the Annual Financial Reprot together.', 'Reprot'],
+    ['We reviewed the Annual Finacial Report together.', 'Finacial'],
+    ['I visited New York Ctiy Hall last week.', 'Ctiy'],
+    ['We discussed the World Healt Organization.', 'Healt'],
+  ])('keeps likely typos in titles and names visible in %s', async (text, word) => {
+    expect(await flagged(text, word)).toBe(true);
+  });
+
   it('still flags a slip in a common capitalised word', async () => {
     expect(await flagged('We flew to Amercia last week.', 'Amercia')).toBe(true);
     expect(await flagged('See you on Wensday then.', 'Wensday')).toBe(true);

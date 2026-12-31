@@ -185,6 +185,11 @@ const QUESTION_AUXILIARIES = new Set([
   "wasn't", 'were', "weren't", 'will', "won't", 'would', "wouldn't",
 ]);
 
+const FINITE_AUXILIARIES = new Set([
+  ...QUESTION_AUXILIARIES, ...PERFECT_AUXILIARIES,
+  'cannot', 'may', 'might', "mightn't", 'must', "mustn't", 'shall', "shan't",
+]);
+
 const QUESTION_SUBJECTS = new Set([
   'a', 'an', 'anybody', 'anyone', 'everybody', 'everyone', 'he', 'her', 'his', 'i', 'it', 'its',
   'my', 'our', 'people', 'she', 'somebody', 'someone', 'that', 'the', 'their', 'there', 'these',
@@ -198,8 +203,15 @@ function preserveCase(source: string, replacement: string): string {
   return `${replacement.slice(0, 1).toLocaleUpperCase('en')}${replacement.slice(1)}`;
 }
 
+type GrammarIssues = Map<string, WritingIssue>;
+type PrefixCheck = (token: string, nounPosition: boolean) => boolean;
+
+function rangeKey(start: number, end: number): string {
+  return `${start}:${end}`;
+}
+
 function addIssue(
-  issues: WritingIssue[],
+  issues: GrammarIssues,
   text: string,
   ruleId: string,
   start: number,
@@ -208,11 +220,13 @@ function addIssue(
   replacements: readonly string[],
   category: IssueCategory = 'grammar',
 ): void {
-  if (issues.some((issue) => issue.range.start === start && issue.range.end === end)) return;
+  const key = rangeKey(start, end);
+  if (issues.has(key)) return;
   const contextStart = Math.max(0, start - 32);
   const contextEnd = Math.min(text.length, end + 32);
   const hash = issueHash(ruleId, `${text.slice(start, end)}\u0000${text.slice(contextStart, contextEnd)}`);
-  issues.push(
+  issues.set(
+    key,
     Object.freeze({
       id: `${hash}-${start}-${end}`,
       source: 'typecheck',
@@ -241,29 +255,41 @@ function verbRange(
 }
 
 function sentenceContext(text: string, offset: number): string {
-  if (offset <= 0) return '';
-  const sentenceStart = Math.max(
-    text.lastIndexOf('.', offset - 1),
-    text.lastIndexOf('!', offset - 1),
-    text.lastIndexOf('?', offset - 1),
-  );
-  return text.slice(sentenceStart + 1, offset);
+  let start = offset;
+  while (start > 0 && !'.!?'.includes(text.charAt(start - 1))) start -= 1;
+  return text.slice(start, offset);
+}
+
+// To test a boundary we only need the last non-space character, even in a document without full stops.
+function atSentenceStart(text: string, offset: number): boolean {
+  let start = offset;
+  while (start > 0 && /\s/u.test(text.charAt(start - 1))) start -= 1;
+  return start === 0 || '.!?'.includes(text.charAt(start - 1));
 }
 
 function previousWord(text: string, offset: number): string | undefined {
-  return text.slice(0, offset).match(/([\p{L}'’]+)\s*$/u)?.[1]?.toLocaleLowerCase('en').replace('’', "'");
+  // Look back only from this match. Searching every prefix again makes long documents quadratic.
+  const previous = /(?<=([\p{L}'’]+)\s*)/uy;
+  previous.lastIndex = offset;
+  return previous.exec(text)?.[1]?.toLowerCase().replace('’', "'");
+}
+
+// In "Do it now" and "Have it ready", "it" is the object of a command.
+function startsWithCommand(first: string, second: string): boolean {
+  if (first === 'do') return second === 'it' || second === 'this' || second === 'that';
+  return first === 'have' && second === 'it';
 }
 
 // A question needs a question word, or an auxiliary followed by its subject ("Did you…").
 function isQuestion(sentence: string): boolean {
-  const words = sentence.trim().toLocaleLowerCase('en').replaceAll('’', "'").split(/\s+/u);
-  const [first, second] = words;
+  const [first, second] = sentence.trim().split(/\s+/u, 2).map((word) => word.toLowerCase().replaceAll('’', "'"));
   if (first === undefined) return false;
+  if (first === 'when' && second && QUESTION_SUBJECTS.has(second)) return false;
   if (QUESTION_WORDS.has(first)) return !(first === 'what' && (second === 'a' || second === 'an'));
   if (!QUESTION_AUXILIARIES.has(first) || second === undefined || !QUESTION_SUBJECTS.has(second)) {
     return false;
   }
-  if (first === 'do' && (second === 'it' || second === 'this' || second === 'that')) return false;
+  if (startsWithCommand(first, second)) return false;
   if ((first === 'have' || first === 'had') && (second === 'a' || second === 'an' || second === 'the')) {
     return false;
   }
@@ -272,10 +298,132 @@ function isQuestion(sentence: string): boolean {
 
 const MODIFIER_DETERMINERS = new Set(['the', 'a', 'an', 'this', 'that', 'his', 'her', 'my', 'our', 'their', 'your', 'its']);
 
+const PAST_VERBS = new Set([
+  'began', 'bought', 'came', 'did', 'fell', 'felt', 'found', 'gave', 'got', 'had', 'left', 'made', 'met',
+  'ran', 'read', 'sat', 'saw', 'sent', 'took', 'was', 'went', 'were', 'wrote',
+]);
+const COMPLETE_CONDITIONS = new Set([
+  'arrive', 'arrives', 'done', 'early', 'finished', 'free', 'it', 'late', 'rains', 'ready', 'stops', 'this',
+]);
+const OPENING_VERBS = new Set([
+  ...THIRD_PERSON_VERBS.keys(), ...THIRD_PERSON_VERBS.values(),
+  'arrive', 'arrives', 'rain', 'rains', 'stop', 'stops',
+]);
+const MAX_CLAUSE_WORDS = 12;
+const MAX_OPENING_SUBJECT_WORDS = 3;
+// In "I know the train is late" the second subject belongs to the verb.
+const EMBEDDED_CLAUSE_VERBS = new Set([
+  'agree', 'agrees', 'agreed', 'believed', 'discovered', 'felt', 'found', 'know', 'knows',
+  'learned', 'noticed', 'realised', 'realized', 'said', 'saw', 'say', 'says', 'see', 'sees', 'showed',
+  'suspected', 'think', 'thinks', 'thought', 'told',
+]);
+const DIRECT_REQUESTS = new Set(['call', 'email', 'give', 'let', 'send', 'tell']);
+const RELATIVE_OBJECTS = new Set(['anything', 'everything', 'nothing', 'something', ...QUESTION_WORDS]);
+const INTRANSITIVE_VERBS = new Set(['arrived', 'began', 'came', 'fell', 'left', 'ran', 'replied', 'sat', 'stayed', 'went']);
+const PRONOUN_OBJECTS = new Set(['me', 'you', 'him', 'her', 'it', 'us', 'them']);
+
+function isPastVerb(word: string): boolean {
+  return PAST_VERBS.has(word) || /^[a-z]{3,}ed$/u.test(word);
+}
+
+// Only read a short, uninterrupted run of words. A comma already present marks the
+// end even when the opening contains another clause ("When I heard he was ill, …").
+function mainClauseStart(text: string, offset: number): number | undefined {
+  const next = /[ \t]+([\p{L}]+(?:['’][\p{L}]+)*)/uy;
+  next.lastIndex = offset;
+  const words: string[] = [];
+  const starts: number[] = [];
+  while (words.length < MAX_CLAUSE_WORDS) {
+    const word = next.exec(text)?.[1];
+    if (word === undefined) break;
+    const normalized = word.toLowerCase().replace('’', "'");
+    if (words.length === 0 && FINITE_AUXILIARIES.has(normalized)) return undefined;
+    starts.push(next.lastIndex - word.length);
+    words.push(normalized);
+  }
+
+  // Check past the word limit for a comma before guessing a shorter boundary.
+  const comma = /[^.,!?;:\r\n]*,[ \t]+/uy;
+  comma.lastIndex = offset;
+  if (comma.test(text)) return comma.lastIndex;
+  if (words.length === MAX_CLAUSE_WORDS && next.test(text)) return undefined;
+  const boundary = clauseBoundary(words);
+  return boundary === undefined ? undefined : starts[boundary];
+}
+
+// Prefer two past-tense events. In other tenses require a clear end to the
+// condition, since "work you can do" may still be part of the opening clause.
+function startsStatement(words: readonly string[], verb: number, subject: number, predicate: number): boolean {
+  const action = words[predicate] ?? '';
+  if (!isPastVerb(words[verb] ?? '') || !isPastVerb(action)) {
+    return COMPLETE_CONDITIONS.has(words[subject - 1] ?? '') && FINITE_AUXILIARIES.has(action);
+  }
+  // After a noun, "the tickets you sent" could be a relative clause. Look
+  // for a verb that stands alone or a separate object in the second clause.
+  if (subject < verb + 3 || INTRANSITIVE_VERBS.has(action)) return true;
+  if (!words.slice(verb + 1, subject - 1).some((word) => MODIFIER_DETERMINERS.has(word))) return true;
+  const next = words[predicate + 1] ?? '';
+  // An article after a pronoun and verb may introduce a time phrase instead
+  // of an object ("the room we booked a week ago").
+  return PRONOUN_OBJECTS.has(next) || (!CLAUSE_SUBJECTS.has(words[subject] ?? '') && MODIFIER_DETERMINERS.has(next));
+}
+
+// Require a verb on both sides. A determiner alone may just introduce the
+// object in "After we reviewed the report".
+function clauseBoundary(words: readonly string[]): number | undefined {
+  const first = MODIFIER_DETERMINERS.has(words[0] ?? '') ? 2 : 1;
+  const verb = words.findIndex((word, index) => index >= first && (
+    isPastVerb(word) || FINITE_AUXILIARIES.has(word) || OPENING_VERBS.has(word)
+  ));
+  if (verb < 0 || verb > MAX_OPENING_SUBJECT_WORDS || EMBEDDED_CLAUSE_VERBS.has(words[verb] ?? '')) return undefined;
+  if (CLAUSE_SUBJECTS.has(words[0] ?? '') && verb !== 1) return undefined;
+  for (let index = verb + 1; index < words.length - 1; index += 1) {
+    const word = words[index] ?? '';
+    const following = words[index + 1] ?? '';
+    const previous = words[index - 1] ?? '';
+    if (CLAUSE_OPENERS.has(word) || RELATIVE_OBJECTS.has(word) || word === 'or') return undefined;
+    if (PREPOSITIONS.has(previous) || (FINITE_AUXILIARIES.has(previous) && word === 'do')) continue;
+    // "If you need it do you …" has an object before the inverted question.
+    if ((word === 'it' || word === 'you') && QUESTION_AUXILIARIES.has(following) &&
+      CLAUSE_SUBJECTS.has(words[index + 2] ?? '') && index + 3 < words.length) return index + 1;
+    if (CLAUSE_SUBJECTS.has(word) && startsStatement(words, verb, index, index + 1)) return index;
+    if (MODIFIER_DETERMINERS.has(word) && !CLAUSE_SUBJECTS.has(following)) {
+      const predicate = words[index + 2] ?? '';
+      // "The newly released software" can still be the object of the opening verb.
+      if (following.endsWith('ly') && predicate.endsWith('ed') && index + 3 < words.length) continue;
+      if (startsStatement(words, verb, index, index + 2)) return index;
+    }
+    if (QUESTION_AUXILIARIES.has(word) && CLAUSE_SUBJECTS.has(following)) return index;
+    if (word === 'please' && DIRECT_REQUESTS.has(following)) return index;
+    if (DIRECT_REQUESTS.has(word) && (following === 'me' || following === 'us')) return index;
+  }
+  return undefined;
+}
+
+/** Suggest missing commas and return where to start checking for a final question. */
+function checkIntroductoryClauses(text: string, issues: GrammarIssues): number {
+  let main = 0;
+  for (const match of text.matchAll(
+    /(?:^[ \t]*|[.!?][ \t]+)(?:after|although|because|before|even[ \t]+though|if|unless|when|while)\b/gimu,
+  )) {
+    const start = mainClauseStart(text, (match.index ?? 0) + match[0].length);
+    if (start === undefined) continue;
+    main = start;
+    let end = start;
+    while (end > 0 && /\s/u.test(text.charAt(end - 1))) end -= 1;
+    if (text.charAt(end - 1) === ',') continue;
+    let last = end;
+    while (last > 0 && !/\s/u.test(text.charAt(last - 1))) last -= 1;
+    addIssue(issues, text, 'IntroductoryClauseComma', last, end,
+      'Use a comma after the opening clause.', [text.slice(last, end) + ','], 'punctuation');
+  }
+  return main;
+}
+
 // A compound subject ("me and my friend") opens a clause: at a sentence start or after a word that starts one, not after
 // a preposition or a verb whose object it is.
 function opensSubject(text: string, index: number): boolean {
-  if (sentenceContext(text, index).trim().length === 0) return true;
+  if (atSentenceStart(text, index)) return true;
   const before = previousWord(text, index);
   return before !== undefined && CLAUSE_OPENERS.has(before);
 }
@@ -288,7 +436,7 @@ function isPastNarrative(context: string): boolean {
 
 // The first noun governs the verb in "the keys to the cabinet". Starting at a sentence
 // boundary avoids treating an object, a coordinated subject or a subjunctive as the subject.
-function checkAgreementAcrossPhrase(text: string, issues: WritingIssue[]): void {
+function checkAgreementAcrossPhrase(text: string, issues: GrammarIssues): void {
   for (const match of text.matchAll(
     /(?:^|[.!?;][ \t]+)(?:(each|one)[ \t]+of|(?:the|my|our|your|their|his|her)[ \t]+([a-z]+)[ \t]+(?:of|to|in|on|at|from|for|with))[ \t]+(?:(?:the|a|an|these|those|my|our|your|their|his|her)[ \t]+)?[a-z]+[ \t]+([a-z]+)\b/gimu,
   )) {
@@ -304,12 +452,17 @@ function checkAgreementAcrossPhrase(text: string, issues: WritingIssue[]): void 
       : PLURAL_SUBJECT_VERBS.get(word) ?? THIRD_PERSON_VERBS.get(word);
     if (replacement === undefined) continue;
     const range = verbRange(match, verb);
+    // In "test runs were consistent", "runs" is a noun. Keep checking auxiliaries in "has had".
+    if (!singular && !PLURAL_SUBJECT_VERBS.has(word)) {
+      const next = text.slice(range.end).match(/^[ \t]+([a-z'’]+)/iu)?.[1]?.toLowerCase().replace('’', "'");
+      if (next !== undefined && FINITE_AUXILIARIES.has(next)) continue;
+    }
     addIssue(issues, text, 'AgreementAcrossPhrase', range.start, range.end,
       `Use a ${singular ? 'singular' : 'plural'} verb with “${subject}”.`, [preserveCase(verb, replacement)]);
   }
 }
 
-function checkMissingTo(text: string, issues: WritingIssue[]): void {
+function checkMissingTo(text: string, issues: GrammarIssues): void {
   // "Help", "work" and "sleep" may be nouns after "need" or "want". "Need go no further"
   // uses modal "need", so it too has no missing word.
   for (const match of text.matchAll(
@@ -336,7 +489,7 @@ const DIRECT_AUXILIARIES = new Set(['am', 'are', 'did', 'do', 'does', 'has', 'ha
 
 // Require inversion and a personal pronoun. "What a day" and "I know where you are" are
 // statements. Polite requests ("Could you please …") can conventionally end in a full stop.
-function checkQuestionMarks(text: string, issues: WritingIssue[]): void {
+function checkQuestionMarks(text: string, issues: GrammarIssues): void {
   for (const match of text.matchAll(
     /(?:^|[.!?][ \t]+)([a-z]+)[ \t]+([a-z]+)[ \t]+([a-z]+)\b[^.!?:\r\n]*(?=\.(?:[ \t]+|$))/gimu,
   )) {
@@ -346,7 +499,7 @@ function checkQuestionMarks(text: string, issues: WritingIssue[]): void {
     const direct = QUESTION_WORDS.has(first)
       ? QUESTION_AUXILIARIES.has(second) && CLAUSE_SUBJECTS.has(third)
       : DIRECT_AUXILIARIES.has(first) && CLAUSE_SUBJECTS.has(second);
-    if (!direct) continue;
+    if (!direct || startsWithCommand(first, second)) continue;
     const last = match[0].match(/\b([a-z]+)$/iu)?.[1];
     if (last === undefined || last.length === 1 || /^(?:mr|mrs|ms|dr|prof|st|jr|sr|etc|vs|ave|rd|no)$/iu.test(last)) continue;
     const period = (match.index ?? 0) + match[0].length;
@@ -355,12 +508,12 @@ function checkQuestionMarks(text: string, issues: WritingIssue[]): void {
   }
 }
 
-export function lintSupplementalGrammar(
+function collectGrammarIssues(
   text: string,
-  hasPrefixCompletion: (token: string) => boolean = () => false,
+  hasPrefixCompletion: PrefixCheck = () => false,
   wordPairs: WordPairs = EMPTY_WORD_PAIRS,
-): readonly WritingIssue[] {
-  const issues: WritingIssue[] = [];
+): GrammarIssues {
+  const issues: GrammarIssues = new Map();
 
   // A following article makes the intended singular clear. A bare plural may need “these” instead.
   for (const match of text.matchAll(/(?:^|[.!?][ \t]+)(?:this|that)[ \t]+(are|were)\b(?=[ \t]+an?[ \t]+[a-z])/gimu)) {
@@ -445,29 +598,35 @@ export function lintSupplementalGrammar(
 
   for (const match of text.matchAll(/\b(?:we|they|i|he|she|it)\s*,\s+(?:was|were|is|are|have|has|do|does)\b/giu)) {
     if (match.index === undefined) continue;
+    // "If you need it, do you …?" starts a new clause after the object.
+    if (/^it\b/iu.test(match[0]) && CLAUSE_SUBJECTS.has(
+      text.slice(match.index + match[0].length).match(/^[ \t]+([a-z]+)/iu)?.[1]?.toLowerCase() ?? '',
+    )) continue;
     const comma = match.index + match[0].indexOf(',');
     addIssue(issues, text, 'UnnecessarySubjectComma', comma, comma + 1,
       'Do not separate a subject from its verb with a comma.', [''], 'punctuation');
   }
 
+  const mainClause = checkIntroductoryClauses(text, issues);
   // Only the last line is judged: a sign-off ("Best,\nAlice"), a short chat line or a heading needs no full stop, and
   // neither does a link or an address at the end.
   const trimmed = text.trimEnd();
   const lastLine = trimmed.slice(trimmed.lastIndexOf('\n') + 1);
-  const wordCount = lastLine.match(/[\p{L}\d]+(?:['’][\p{L}]+)*/gu)?.length ?? 0;
-  const lastToken = lastLine.slice(lastLine.search(/\S+$/u));
   if (
-    wordCount >= 4 && !/[.!?…]$/u.test(trimmed) && /[\p{L}\d]$/u.test(trimmed) &&
-    !/[@/:]|\.\S/u.test(lastToken) && !lastLine.includes(':')
+    /[\p{L}\d]$/u.test(trimmed) && !lastLine.includes(':') &&
+    (lastLine.match(/[\p{L}\d]+(?:['’][\p{L}]+)*/gu)?.length ?? 0) >= 4
   ) {
     const end = trimmed.length;
-    const start = Math.max(trimmed.lastIndexOf(' ') + 1, trimmed.lastIndexOf('\n') + 1, 0);
+    let start = end;
+    while (start > 0 && !/\s/u.test(trimmed.charAt(start - 1))) start -= 1;
     const original = text.slice(start, end);
-    if (!hasPrefixCompletion(original)) {
-      const sentenceStart = Math.max(
-        trimmed.lastIndexOf('.'), trimmed.lastIndexOf('!'), trimmed.lastIndexOf('?'),
-      ) + 1;
-      const mark = isQuestion(trimmed.slice(sentenceStart)) ? '?' : '.';
+    // "The new design" is likely complete even if "designed" is more common.
+    const nounPosition = /\b(?:the|an?|my|our|your|their|his|her|its)[ \t]+(?:[\p{L}]+[ \t]+)?$/iu.test(
+      lastLine.slice(0, -original.length),
+    );
+    if (!/[@/]|\.\S/u.test(original) && !hasPrefixCompletion(original, nounPosition)) {
+      const sentence = sentenceContext(lastLine, lastLine.length);
+      const mark = isQuestion(trimmed.slice(Math.max(mainClause, end - sentence.length))) ? '?' : '.';
       addIssue(issues, text, 'SentenceEndingPunctuation', start, end,
         'End this sentence with punctuation.', [`${original}${mark}`], 'punctuation');
     }
@@ -505,11 +664,7 @@ export function lintSupplementalGrammar(
     const subject = match[1]?.toLocaleLowerCase('en');
     const verb = match[2];
     if (verb === undefined || match.index === undefined) continue;
-    if (subject === 'you') {
-      const before = previousWord(text, match.index);
-      const atClauseStart = sentenceContext(text, match.index).trim().length === 0;
-      if (!atClauseStart && (before === undefined || !CLAUSE_OPENERS.has(before))) continue;
-    }
+    if (subject === 'you' && !opensSubject(text, match.index)) continue;
     const replacement = PLURAL_SUBJECT_VERBS.get(verb.toLocaleLowerCase('en'));
     if (replacement === undefined) continue;
     const range = verbRange(match, verb);
@@ -559,7 +714,7 @@ export function lintSupplementalGrammar(
     const context = sentenceContext(text, match.index ?? 0);
     // At a sentence start "Somebody tell him!" can be a command; "Everyone know" cannot.
     if (context.trim().length === 0 && IMPERATIVE_VERBS.has(verb.toLocaleLowerCase('en'))) continue;
-    const ordered = isPastNarrative(sentenceContext(text, range.start))
+    const ordered = isPastNarrative(context)
       ? [replacements[1], replacements[0]]
       : replacements;
     addIssue(
@@ -655,7 +810,7 @@ export function lintSupplementalGrammar(
     const before = previousWord(text, match.index);
     if (before !== undefined && BASE_VERB_CONTEXT.has(before)) continue;
     const range = verbRange(match, verb);
-    const opensSentence = sentenceContext(text, match.index).trim().length === 0;
+    const opensSentence = atSentenceStart(text, match.index);
     // "Everyone have a seat." and "Everybody do your best." can be commands.
     if (opensSentence && (normalizedVerb === 'do' || normalizedVerb === "don't")) continue;
     if (opensSentence && normalizedVerb === 'have' && !PAST_PARTICIPLE.test(text.slice(range.end))) continue;
@@ -751,25 +906,30 @@ export function lintSupplementalGrammar(
       'Use “lose” (to misplace or stop having).', [preserveCase(loose, 'lose')]);
   }
 
-  return Object.freeze(issues);
+  return issues;
+}
+
+/** Check the local rules alone, retaining the first finding for each exact range. */
+export function lintSupplementalGrammar(
+  text: string,
+  hasPrefixCompletion?: PrefixCheck,
+  wordPairs?: WordPairs,
+): readonly WritingIssue[] {
+  return Object.freeze([...collectGrammarIssues(text, hasPrefixCompletion, wordPairs).values()]);
 }
 
 export function supplementGrammarIssues(
   primaryIssues: readonly WritingIssue[],
   text: string,
-  hasPrefixCompletion?: (token: string) => boolean,
+  hasPrefixCompletion?: PrefixCheck,
   wordPairs?: WordPairs,
 ): readonly WritingIssue[] {
-  const issues = [...primaryIssues];
-  for (const issue of lintSupplementalGrammar(text, hasPrefixCompletion, wordPairs)) {
-    const duplicate = issues.some(
-      (candidate) =>
-        candidate.category !== 'style' &&
-        candidate.range.start === issue.range.start &&
-        candidate.range.end === issue.range.end,
-    );
-    if (!duplicate) issues.push(issue);
+  const supplemental = collectGrammarIssues(text, hasPrefixCompletion, wordPairs);
+  for (const { category, range } of primaryIssues) {
+    if (supplemental.size === 0) break;
+    if (category !== 'style') supplemental.delete(rangeKey(range.start, range.end));
   }
+  const issues = [...primaryIssues, ...supplemental.values()];
   // "Add a full stop" never hides a real error on the last word ("the the", "for all intensive purposes").
   const kept = issues.filter((issue) => issue.ruleId !== 'SentenceEndingPunctuation' || !issues.some((other) => (
     other !== issue && other.category !== 'style' &&

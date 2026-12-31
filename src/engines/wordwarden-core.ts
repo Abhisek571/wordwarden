@@ -5,6 +5,7 @@ import { issueHash } from '#/core/hash';
 import { excludeIssuesOverlappingSpelling, resolveOverlappingIssues } from '#/core/issue-ranges';
 import { isPopularVocabularyWord, mergePopularVocabulary } from '#/core/popular-vocabulary';
 import { EXTRA_CHECK_RULES, type TypeCheckSettings } from '#/core/settings';
+import { isObjectYou } from '#/engines/confused-words';
 import { supplementGrammarIssues } from '#/engines/grammar-rules';
 import { findLongSentences } from '#/engines/long-sentences';
 import { createAnalysisSections, rebaseSectionRange, startsInSection, type AnalysisSection } from '#/engines/text-sections';
@@ -232,6 +233,17 @@ function isSentenceCaseOnlyChange(issue: WritingIssue, text: string): boolean {
 // that close is no reason to doubt a name: "Krall" is not a slip for "krill". A long word is hardly ever that close to
 // a name in the dictionary by chance, so there the name need not be common: "Stonehnege", "Liechtenstien".
 const LONG_NAME_LENGTH = 8;
+const SHORT_NAME_LENGTH = 5;
+
+// A distant key substitution in a short name ("Minh" → "Mine") is weak
+// evidence. Keep missing letters, swaps and adjacent key slips in titles.
+function isDistantSubstitution(word: string, suggestion: string): boolean {
+  if (word.length > SHORT_NAME_LENGTH || word.length !== suggestion.length) return false;
+  let index = 0;
+  while (index < word.length && word[index] === suggestion[index]) index += 1;
+  return index < word.length && word.slice(index + 1) === suggestion.slice(index + 1) &&
+    !areNeighbourKeys(word.charAt(index), suggestion.charAt(index));
+}
 
 function isLikelyName(
   issue: WritingIssue,
@@ -240,11 +252,18 @@ function isLikelyName(
   isKnownWord: (word: string) => boolean,
 ): boolean {
   if (issue.category !== 'spelling' || !/^\p{Lu}\p{Ll}+$/u.test(issue.originalText)) return false;
-  if (/(?:^\s*|[.!?…]["'”’)\]]*\s+|\n\s*)$/u.test(text.slice(0, issue.range.start))) return false;
+  const before = text.slice(0, issue.range.start);
+  const afterTitle = /\b(?:Mr|Mrs|Ms|Dr|Prof)\.[\t\p{Zs}]+$/u.test(before);
+  if (!afterTitle && /(?:^\s*|[.!?…]["'”’)\]]*\s+|\n\s*)$/u.test(before)) return false;
   const [best] = issue.replacements;
   if (best === undefined) return true;
   const word = issue.originalText.toLocaleLowerCase('en');
   const suggestion = best.toLocaleLowerCase('en');
+  if (isDistantSubstitution(word, suggestion) && (isKnownWord(suggestion) || !isKnownWord(best))) {
+    const afterName = /\b\p{Lu}\p{Ll}+[\t\p{Zs}]+$/u.test(before);
+    const beforeName = /^[\t\p{Zs}]+\p{Lu}\p{Ll}+/u.test(text.slice(issue.range.end));
+    if (afterTitle || afterName || beforeName) return true;
+  }
   const first = word[0] ?? '';
   const suggestedFirst = suggestion[0] ?? '';
   return (suggestedFirst !== first && !areNeighbourKeys(suggestedFirst, first)) || editDistance(word, suggestion) > 2 ||
@@ -272,10 +291,12 @@ function fillerSpan(ruleId: string, source: string, start: number, end: number):
   return Object.freeze({ start, end: takesComma ? end + 1 : end });
 }
 
-// The words either side of a misspelling, when only spaces separate them: a comma or full stop breaks the pair.
+// Only neighbours on the same line contribute to spelling suggestions.
 function wordContext(source: string, start: number, end: number): WordContext {
-  const previous = /([\p{L}'’]+)\s+$/u.exec(source.slice(0, start))?.[1];
-  const next = /^\s+([\p{L}'’]+)/u.exec(source.slice(end))?.[1];
+  const before = /(?<=([\p{L}'’]+)[\t\p{Zs}]+)/uy;
+  before.lastIndex = start;
+  const previous = before.exec(source)?.[1];
+  const next = /^[\t\p{Zs}]+([\p{L}'’]+)/u.exec(source.slice(end))?.[1];
   const normalize = (word: string): string => word.toLocaleLowerCase('en').replaceAll('’', "'");
   return Object.freeze({
     ...(previous === undefined ? {} : { previous: normalize(previous) }),
@@ -337,6 +358,9 @@ function normalizeFinding(
   const ruleId = finding.rule;
   const span = fillerSpan(ruleId, source, finding.start, finding.end);
   if (!startsInSection(section, span)) return null;
+  if (ruleId === 'PossessiveYour' && isObjectYou(source, span.end, wordContext(source, span.start, span.end).previous)) {
+    return null;
+  }
   const contextStart = Math.max(0, span.start - 32);
   const contextEnd = Math.min(source.length, span.end + 32);
   const original = source.slice(span.start, span.end);
@@ -344,14 +368,12 @@ function normalizeFinding(
   const hash = issueHash(ruleId, `${original}\u0000${source.slice(contextStart, contextEnd)}`);
   const category = issueCategory(finding.kind);
   // Only SpellCheck's guesses are ranked again. Other rules of kind "typo" know the word they mean ("were" → "where").
-  const rankedReplacements = rankIssueReplacements(
-    ruleId === 'SpellCheck' ? category : 'grammar',
-    source.slice(span.start, span.end),
-    finding.suggestions,
-    spellingRanker,
-    wordContext(source, span.start, span.end),
-    OTHER_DIALECT_MESSAGE.test(finding.message),
-  );
+  const rankedReplacements = ruleId === 'SpellCheck'
+    ? rankIssueReplacements(
+      category, original, finding.suggestions, spellingRanker,
+      wordContext(source, span.start, span.end), OTHER_DIALECT_MESSAGE.test(finding.message),
+    )
+    : finding.suggestions;
   const fitted = category === 'punctuation'
     ? rankedReplacements.filter((replacement) => isSupportedPunctuationReplacement(original, replacement))
     : rankedReplacements.map((replacement) => matchShoutedCase(original, replacement));
@@ -364,7 +386,7 @@ function normalizeFinding(
     category,
     message: finding.message,
     replacements,
-    originalText: source.slice(span.start, span.end),
+    originalText: original,
     issueHash: hash,
   });
 }

@@ -129,8 +129,16 @@ export async function startTypeCheck(context: Readonly<{
     });
 
     let checkWhenVisible = false;
+    // Typing, DOM changes and settings can all schedule a check. A background tab only needs its latest text.
+    function deferWhileHidden(): boolean {
+      if (document.visibilityState !== 'hidden') return false;
+      checkWhenVisible = true;
+      return true;
+    }
+
     function onPageHidden(): void {
       if (document.visibilityState !== 'hidden') {
+        if (activeAdapter?.element.matches(':focus, :focus-within') && isStillOpen(activeAdapter)) keepEngineAlive();
         if (checkWhenVisible && activeAdapter !== null) scheduleAnalysis(activeAdapter);
         checkWhenVisible = false;
         return;
@@ -145,32 +153,36 @@ export async function startTypeCheck(context: Readonly<{
       return result;
     }
 
+    /** A card can survive a recheck, and a page can replace the word without sending an input event. */
+    function editorForIssue(issue: WritingIssue): EditorAdapter | null {
+      const adapter = activeAdapter;
+      if (adapter === null || !isStillOpen(adapter)) return null;
+      if (!adapter.element.isConnected) {
+        forgetField();
+        return null;
+      }
+      // Refocusing keeps the card open while the issue list is empty until the next result.
+      if (currentIssues.length > 0 && !currentIssues.some((item) => item.id === issue.id)) return null;
+      if (issueMatchesText(issue, adapter.capture(revision).text)) return adapter;
+      revision += 1;
+      ignoredOnce.clear();
+      overlay.clear();
+      scheduleAnalysis(adapter);
+      overlay.showStatus('The text changed. Check again before using this suggestion.');
+      return null;
+    }
+
     const overlay: TypeCheckOverlay = createTypeCheckOverlay(
       Object.freeze({
         apply: (issue: WritingIssue, replacement: string): void => {
-          if (activeAdapter === null) return;
-          // The field was removed or re-rendered (a chat box, a page change); its marks are stale.
-          if (!activeAdapter.element.isConnected) {
-            currentIssues = Object.freeze([]);
-            overlay.clear();
-            return;
-          }
-          if (!isStillOpen(activeAdapter)) return;
-          const currentText = activeAdapter.capture(revision).text;
-          if (!issueMatchesText(issue, currentText)) {
-            overlay.clear();
-            scheduleAnalysis(activeAdapter);
-            overlay.showStatus('The text changed. Check again before applying this suggestion.');
-            return;
-          }
+          const adapter = editorForIssue(issue);
+          if (adapter === null || applying) return;
           const remainingIssues = rebaseIssuesAfterReplacement(
             currentIssues,
             issue,
             replacement,
           );
-          if (applying) return;
           applying = true;
-          const adapter = activeAdapter;
           void adapter.applySuggestion(issue.range, replacement, revision).then((result) => {
             applying = false;
             if (activeAdapter !== adapter) return;
@@ -193,13 +205,12 @@ export async function startTypeCheck(context: Readonly<{
           });
         },
         ignoreOnce(issue: WritingIssue): void {
-          if (activeAdapter === null || !isStillOpen(activeAdapter) || !currentIssues.includes(issue)) return;
+          if (editorForIssue(issue) === null) return;
           ignoredOnce.add(issue.id);
-          currentIssues = currentIssues.filter((item) => item.id !== issue.id);
-          overlay.renderIssues(activeAdapter, currentIssues);
-          overlay.showBadge(activeAdapter.element, currentIssues.length ? 'issues' : 'clear', currentIssues.length);
+          removeIgnoredIssues();
         },
         ignoreAlways: (issue: WritingIssue): void => {
+          if (editorForIssue(issue) === null) return;
           const hashes = new Set(ignoredIssueHashes);
           if (hashes.size >= MAX_SETTINGS_LIST_LENGTH) {
             overlay.showStatus('The ignore list is full. Reset ignored suggestions in Settings to add more.');
@@ -207,22 +218,14 @@ export async function startTypeCheck(context: Readonly<{
           }
           hashes.add(issue.issueHash);
           const next = mergeSettings(settings, { ignoredIssueHashes: [...hashes] });
-          void persistSettings(next)
-            .then(() => {
-              currentIssues = currentIssues.filter(
-                (candidate) => candidate.issueHash !== issue.issueHash,
-              );
-              if (activeAdapter !== null) overlay.renderIssues(activeAdapter, currentIssues);
-            })
-            .catch((error: unknown) => {
-              reportError(`Could not ignore issue: ${errorText(error)}`);
-              overlay.showStatus(`Could not ignore issue: ${errorText(error)}`);
-            });
+          void persistSettings(next).catch((error: unknown) => {
+            reportError(`Could not ignore issue: ${errorText(error)}`);
+            overlay.showStatus(`Could not ignore issue: ${errorText(error)}`);
+          });
         },
         addWord: (issue: WritingIssue): void => {
-          if (activeAdapter === null || !isStillOpen(activeAdapter)) return;
-          const snapshot = activeAdapter.capture(revision);
-          const word = snapshot.text.slice(issue.range.start, issue.range.end).trim();
+          if (editorForIssue(issue) === null) return;
+          const word = issue.originalText.trim();
           if (word.length === 0) return;
           if (word.length > MAX_DICTIONARY_WORD_LENGTH) {
             overlay.showStatus(`A dictionary word can be at most ${MAX_DICTIONARY_WORD_LENGTH} characters long.`);
@@ -271,9 +274,32 @@ export async function startTypeCheck(context: Readonly<{
       return false;
     }
 
+    function updateBadge(adapter: EditorAdapter, checking = false): void {
+      // A pending check can finish after focus has left both the field and the card.
+      if (!adapter.element.matches(':focus, :focus-within') && document.activeElement?.id !== 'typecheck-root') {
+        overlay.hideBadge();
+        return;
+      }
+      const count = currentIssues.length;
+      overlay.showBadge(adapter.element, checking ? 'checking' : count === 0 ? 'clear' : 'issues', count);
+    }
+
+    function isIgnored(issue: WritingIssue): boolean {
+      return ignoredOnce.has(issue.id) || ignoredIssueHashes.has(issue.issueHash);
+    }
+
+    function removeIgnoredIssues(): void {
+      if (activeAdapter === null || !isStillOpen(activeAdapter)) return;
+      const remaining = currentIssues.filter((issue) => !isIgnored(issue));
+      if (remaining.length === currentIssues.length) return;
+      currentIssues = remaining;
+      overlay.renderIssues(activeAdapter, currentIssues);
+      updateBadge(activeAdapter);
+    }
+
     function visibleIssues(adapter: EditorAdapter, issues: readonly WritingIssue[]) {
       const candidates = issues.filter((issue) => (
-        !ignoredOnce.has(issue.id) && !ignoredIssueHashes.has(issue.issueHash) &&
+        !isIgnored(issue) &&
         !(settings.ignoreCapitals && issue.category === 'spelling' && isCapitalsWord(issue.originalText))
       ));
       // Use the same measurements for visibility and the first draw. Scrolling still measures afresh.
@@ -304,9 +330,15 @@ export async function startTypeCheck(context: Readonly<{
     function applySettings(next: TypeCheckSettings): Promise<void> {
       settings = next;
       showChoices(next);
+      const previous = ignoredIssueHashes;
       ignoredIssueHashes = new Set(next.ignoredIssueHashes);
       const nextConfiguration = writingConfigurationKey(next);
-      if (nextConfiguration === activeWritingConfiguration) return Promise.resolve();
+      // New ignores can be filtered immediately. Restoring a hidden suggestion needs the engine's full result.
+      const restored = [...previous].some((hash) => !ignoredIssueHashes.has(hash));
+      if (nextConfiguration === activeWritingConfiguration && !restored) {
+        if (ignoredIssueHashes.size > previous.size) removeIgnoredIssues();
+        return Promise.resolve();
+      }
       activeWritingConfiguration = nextConfiguration;
       writingConfigurationRevision += 1;
       currentIssues = Object.freeze([]);
@@ -382,12 +414,12 @@ export async function startTypeCheck(context: Readonly<{
           revision !== sourceRevision ||
           writingConfigurationRevision !== sourceConfigurationRevision ||
           activeAdapter !== adapter;
-        if (isStale() || !isStillOpen(adapter)) return;
+        if (isStale() || !isStillOpen(adapter) || deferWhileHidden()) return;
         if (snapshot.text.trim().length === 0) {
           typing.clearField(adapter.element);
           currentIssues = Object.freeze([]);
           overlay.clear();
-          overlay.showBadge(adapter.element, 'clear', 0);
+          updateBadge(adapter);
           return;
         }
         try {
@@ -399,7 +431,7 @@ export async function startTypeCheck(context: Readonly<{
           currentIssues = visible.issues;
           overlay.renderIssues(adapter, currentIssues, visible.rects);
           if (settings.typingStats) typing.checked(adapter.element, currentIssues);
-          overlay.showBadge(adapter.element, currentIssues.length === 0 ? 'clear' : 'issues', currentIssues.length);
+          updateBadge(adapter);
         } catch (error) {
           if (isStale()) return;
           overlay.hideBadge();
@@ -413,10 +445,11 @@ export async function startTypeCheck(context: Readonly<{
       if (invalidated || !isAvailable()) return;
       effects.cancel();
       currentIssues = Object.freeze([]);
-      overlay.showBadge(adapter.element, 'checking', 0);
+      if (deferWhileHidden()) return;
+      updateBadge(adapter, true);
       // The text is read once typing pauses, not on every key: in a rich editor reading it walks the whole field.
       effects.schedule(LINT_DEBOUNCE_MS, () => {
-        if (activeAdapter !== adapter || !isStillOpen(adapter)) return;
+        if (activeAdapter !== adapter || !isStillOpen(adapter) || deferWhileHidden()) return;
         const snapshot = adapter.capture(revision);
         watcher?.captured(snapshot.text);
         void analyze(adapter, snapshot);
@@ -461,7 +494,7 @@ export async function startTypeCheck(context: Readonly<{
     function activateEditor(editor: SupportedEditor): void {
       if (!isAvailable()) return;
       const adapter = useEditor(editor);
-      keepEngineAlive();
+      if (document.visibilityState !== 'hidden') keepEngineAlive();
       scheduleAnalysis(adapter);
     }
 
@@ -488,11 +521,6 @@ export async function startTypeCheck(context: Readonly<{
       if (settings.typingStats) typing.input(editor, event);
       revision += 1;
       overlay.clear();
-      // A script typing into a field of a hidden tab must not hold up checks in the tab being used.
-      if (document.visibilityState === 'hidden') {
-        checkWhenVisible = true;
-        return;
-      }
       scheduleAnalysis(adapter);
     }
 

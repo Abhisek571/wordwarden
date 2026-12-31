@@ -5,9 +5,19 @@ README charts; method in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Unreleased
 
+- Wordwarden can suggest a comma after an opening clause and a full stop or question mark at
+  the end. “When the train arrived we left” becomes “When the train arrived, we left.”
+- Spelling suggestions now favour familiar phrases such as “speed limit” and “bruised knee”.
+  Wordwarden also finds more words spelt by ear, such as “connection” for “conneckshun”.
 - Wordwarden now catches mistakes such as “I will meat you”, “I walked form home” and “The keys to
   the cabinet is missing”. It also checks for a missing “to” in phrases such as “I want go home”
   and suggests a question mark for direct questions such as “Where are you going.”
+- Commands such as “Do it now.” keep their full stop. Wordwarden leaves “test runs” alone in
+  “The results of the test runs were consistent.” and keeps “you” in “I’ll meet you next week.”
+- Spelling suggestions use words on the same line. Large personal dictionaries and long documents
+  with repeated grammar mistakes take less time to check. Hidden tabs wait until you return.
+- Wordwarden now suggests a question mark in “Did you send the report” even though “report”
+  can be extended to “reports”. It still waits on partial words like “repor”.
 - The spellchecker uses nearby words to rank suggestions for missing initial letters. It recognises
   more programming and gaming terms, including camelCase, esbuild, loadout and modpack.
 - The suggestion card highlights the first fix and shows keyboard shortcuts. Use the left and right
@@ -20,6 +30,9 @@ README charts; method in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
   a timed test.
 - Corrections leave locked images and mentions alone and respect character limits in text boxes.
 - Fixing a typo in a repeated paragraph keeps the other copies underlined.
+- Ignoring a suggestion updates the badge immediately. If a page replaces a word while its card
+  is open, Wordwarden checks the new text before you can add it to your dictionary. Adding a word
+  also preserves changes to checking preferences made in another tab.
 - Long runs of punctuation and documents with many suggestions take less work to check. The first
   underline draw reuses the positions measured while checking which words are visible.
 - Typing the same mistake in a new message counts again. The accuracy counter no longer keeps the

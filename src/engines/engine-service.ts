@@ -10,7 +10,7 @@ export type EngineService = Readonly<{
   warm(settings: TypeCheckSettings): Promise<void>;
 }>;
 
-type CurrentEngine = Readonly<{ dialect: EnglishDialect; words: ReadonlySet<string>; engine: WordwardenCore }>;
+type CurrentEngine = Readonly<{ dialect: EnglishDialect; dictionary: readonly string[]; engine: WordwardenCore }>;
 
 const wordKey = (word: string): string => word.toLocaleLowerCase('en');
 
@@ -20,13 +20,18 @@ const wordKey = (word: string): string => word.toLocaleLowerCase('en');
  */
 function wordsToAdd(current: CurrentEngine, settings: TypeCheckSettings): readonly string[] | null {
   if (settings.dialect !== current.dialect) return null;
+  if (current.dictionary.length === settings.dictionary.length &&
+    current.dictionary.every((word, index) => word === settings.dictionary[index])) return [];
   const next = new Set(settings.dictionary);
-  if ([...current.words].some((word) => !next.has(word))) return null;
-  const added = settings.dictionary.filter((word) => !current.words.has(word));
-  const keys = new Set([...current.words].map(wordKey));
+  if (current.dictionary.some((word) => !next.has(word))) return null;
+  const previous = new Set(current.dictionary);
+  const added = settings.dictionary.filter((word) => !previous.has(word));
+  if (added.length === 0) return added;
+  const keys = new Set(current.dictionary.map(wordKey));
   for (const word of added) {
-    if (keys.has(wordKey(word)) && !isPopularVocabularyWord(word)) return null;
-    keys.add(wordKey(word));
+    const key = wordKey(word);
+    if (keys.has(key) && !isPopularVocabularyWord(word)) return null;
+    keys.add(key);
   }
   return added;
 }
@@ -39,10 +44,18 @@ export function createEngineService(createEngine: () => WordwardenCore = createW
   let current: CurrentEngine | null = null;
   let queue: Promise<void> = Promise.resolve();
 
+  function remember(engine: WordwardenCore, { dialect, dictionary }: TypeCheckSettings): WordwardenCore {
+    // Parsed dictionaries are frozen. Snapshot mutable inputs so a caller cannot change the cached contents.
+    const words = Object.isFrozen(dictionary) ? dictionary : Object.freeze([...dictionary]);
+    current = Object.freeze({ dialect, dictionary: words, engine });
+    return engine;
+  }
+
   async function engineFor(settings: TypeCheckSettings): Promise<WordwardenCore> {
+    if (current?.dialect === settings.dialect && current.dictionary === settings.dictionary) return current.engine;
     const added = current === null ? null : wordsToAdd(current, settings);
     if (current !== null && added !== null) {
-      if (added.length === 0) return current.engine;
+      if (added.length === 0) return remember(current.engine, settings);
       const { engine } = current;
       // An engine that failed halfway through is not used again.
       current = null;
@@ -52,8 +65,7 @@ export function createEngineService(createEngine: () => WordwardenCore = createW
         await engine.dispose();
         throw error;
       }
-      current = Object.freeze({ dialect: settings.dialect, words: new Set(settings.dictionary), engine });
-      return engine;
+      return remember(engine, settings);
     }
     const previous = current;
     current = null;
@@ -61,8 +73,7 @@ export function createEngineService(createEngine: () => WordwardenCore = createW
     const engine = createEngine();
     // A failed setup is not remembered, so the next check tries again.
     await engine.setup(settings.dialect, settings.dictionary);
-    current = Object.freeze({ dialect: settings.dialect, words: new Set(settings.dictionary), engine });
-    return engine;
+    return remember(engine, settings);
   }
 
   // An engine whose check failed is not used again: the core may have aborted (see restartCore). One more try with a

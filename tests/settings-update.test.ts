@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS } from '#/core/settings';
+import { DEFAULT_SETTINGS, mergeSettings } from '#/core/settings';
 
 const sendMessage = vi.hoisted(() => vi.fn());
 
@@ -28,6 +28,30 @@ describe('updateSettings', () => {
       type: 'settings:update',
       patch: { enabled: false, dialect: 'british' },
     });
+  });
+
+  it('preserves concurrent check preferences when the editor adds a word', async () => {
+    const next = mergeSettings(DEFAULT_SETTINGS, { dictionary: ['Zorbleton'] });
+    const stored = { ...next, checks: { ...next.checks, grammar: false } };
+    sendMessage.mockResolvedValue({ ok: true, settings: stored });
+    const { updateSettings } = await import('#/ui/settings-update');
+
+    await expect(updateSettings(DEFAULT_SETTINGS, next)).resolves.toBe(stored);
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'settings:update',
+      patch: { dictionary: ['Zorbleton'] },
+      base: { dictionary: [] },
+    });
+  });
+
+  it('sends changed nested preferences even after parsing the whole settings object', async () => {
+    const checks = { ...DEFAULT_SETTINGS.checks, grammar: false };
+    const next = mergeSettings(DEFAULT_SETTINGS, { checks });
+    sendMessage.mockResolvedValue({ ok: true, settings: next });
+    const { updateSettings } = await import('#/ui/settings-update');
+
+    await updateSettings(DEFAULT_SETTINGS, next);
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'settings:update', patch: { checks } });
   });
 
   it('includes the current array values as conflict bases for changed array fields', async () => {

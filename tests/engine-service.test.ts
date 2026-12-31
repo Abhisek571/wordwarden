@@ -33,6 +33,36 @@ describe('shared engine service', () => {
     expect(log).toEqual(['setup american ', 'lint american one', 'lint american two', 'lint american three']);
   });
 
+  it('does not read the same frozen dictionary again for checks or warmups', async () => {
+    const log: string[] = [];
+    const service = createEngineService(() => fakeEngine(log));
+    const read = vi.fn();
+    const dictionary = new Proxy(Object.freeze(['Zorbleton']), {
+      get(words, key) {
+        if (key === '0') read();
+        return Reflect.get(words, key);
+      },
+    });
+    const settings = { ...DEFAULT_SETTINGS, dictionary };
+    await service.warm(settings);
+    read.mockClear();
+    await service.lint('a', settings);
+    await service.warm({ ...settings, showBadge: false });
+    expect(read).not.toHaveBeenCalled();
+    expect(log).toEqual(['setup american Zorbleton', 'lint american a']);
+  });
+
+  it('detects edits to a mutable dictionary supplied by a caller', async () => {
+    const log: string[] = [];
+    const service = createEngineService(() => fakeEngine(log));
+    const dictionary = ['Zorbleton'];
+    const settings = { ...DEFAULT_SETTINGS, dictionary };
+    await service.warm(settings);
+    dictionary.push('Orbling');
+    await service.lint('a', settings);
+    expect(log).toEqual(['setup american Zorbleton', 'add Orbling', 'lint american a']);
+  });
+
   it('replaces the engine when the dialect changes and adds new dictionary words to it', async () => {
     const log: string[] = [];
     const service = createEngineService(() => fakeEngine(log));

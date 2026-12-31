@@ -3,10 +3,16 @@ import { isRuntimeResponse, type SettingsConflictBase, type SettingsPatch } from
 import { SETTINGS_LIST_FIELDS, type TypeCheckSettings } from '#/core/settings';
 
 function valuesEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
   if (Array.isArray(left) && Array.isArray(right)) {
     return left.length === right.length && left.every((value, index) => value === right[index]);
   }
-  return left === right;
+  // Parsing rebuilds the check switches and underline styles. Sending unchanged copies can undo another tab's edit.
+  if (typeof left !== 'object' || left === null || typeof right !== 'object' || right === null) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) =>
+    Object.hasOwn(right, key) && valuesEqual(Reflect.get(left, key), Reflect.get(right, key))
+  );
 }
 
 function changedFields(current: TypeCheckSettings, next: TypeCheckSettings): SettingsPatch {

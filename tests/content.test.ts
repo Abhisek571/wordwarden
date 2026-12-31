@@ -140,6 +140,27 @@ describe('a field that turns private', () => {
 });
 
 describe('a rich editor the page fills in', () => {
+  it.each(['input', 'mutation', 'pending'])('defers a hidden tab check until visible (%s)', async (trigger) => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    await startChecking();
+    const editor = field('div', 'First version.');
+    editor.focus();
+    if (trigger !== 'pending') await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+    const before = [...runtime.checkedTexts];
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (trigger !== 'pending') {
+      editor.textContent = 'Second version.';
+      if (trigger === 'input') editor.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS * 3);
+    expect(runtime.checkedTexts).toEqual(before);
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS * 3);
+    expect(runtime.checkedTexts).toEqual([...before, editor.textContent]);
+  });
+
   it('stops watching the previous field when another takes focus', async () => {
     await startChecking();
     const editor = field('div', 'First field.');

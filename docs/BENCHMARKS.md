@@ -140,11 +140,75 @@ The checker now uses nearby words to resolve some spelling choices and to find t
 when a phrase separates it from the verb. On 121 targeted regression cases, including sentences
 that should stay unchanged, the previous checker passed 68 and the updated checker passed all 121.
 
-The broader results were steady on the same holdout data. Aalto gained one correct first suggestion
+In the first round of changes, Aalto gained one correct first suggestion
 (2,879 to 2,880 of 5,206) and Birkbeck lost one (8,574 to 8,573 of 15,984). First choices on
 LexNorm, Wikipedia and Holbrook stayed the same by count. Holbrook spelling precision held at 90%.
 On JFLEG, 456 of 632 suggested fixes helped (72.2%), sentence recall was 63.9% and the checker
 flagged 156 of 2,988 corrected sentences (5.2%) in both runs.
+
+### Commas and sentence endings
+
+The first change to the completion check raised the punctuation score from 1,826 to 3,263.
+The checker now gives a complete noun such as “plan” in “the project plan” more weight than
+a possible continuation such as “plane”. It still waits on short or rare prefixes and on
+partial words from the personal dictionary.
+
+The test now compares the corrected text with the target, ignoring case. A comma in the wrong
+place counts as a miss. We checked both versions with this stricter test. Of 5,000 examples,
+369 use unsupported marks and are excluded. Neither version added extra marks.
+
+| Expected marks | Rows | Before | After |
+|---|---:|---:|---:|
+| Full stop | 2,500 | 2,500 | 2,500 |
+| Question mark | 899 | 763 | 899 |
+| Comma and full stop | 1,232 | 0 | 622 |
+| **Total** | **4,631** | **3,263** | **4,021** |
+
+All 622 commas went after opening clauses. The other 610 examples put a comma before a trailing
+clause. Wordwarden leaves those to the writer because the comma can change the meaning of a
+sentence such as “I didn’t leave because it was raining.”
+
+### Spelling suggestions
+
+Wordwarden checks how often two words appear together compared with how often each appears
+on its own. That helps “speed” outrank “spleen” in “the speen limit”. For longer sound matches
+such as “conneckshun”, it also considers more of the words already in the local sound index.
+
+On the separate synthetic spelling set, correct first suggestions rose from 4,006 to 4,049
+of 4,322 errors. The correct word appeared in the first three suggestions 4,130 times, up from
+4,129. Both versions left all 1,293 correctly spelt rows alone.
+
+The real-world scores use the holdout splits for the first four sets and all tagged Holbrook
+errors. Both versions ran on the same examples.
+
+| Dataset | Errors | Correct first, before | Correct first, after | Top three, before | Top three, after |
+|---|---:|---:|---:|---:|---:|
+| Birkbeck | 15,984 | 8,573 | 8,611 | 10,360 | 10,433 |
+| Wikipedia | 1,018 | 961 | 961 | 991 | 991 |
+| Aalto | 5,206 | 2,880 | 2,995 | 3,191 | 3,221 |
+| LexNorm | 903 | 692 | 706 | 747 | 752 |
+| Holbrook | 2,599 | 889 | 936 | 1,095 | 1,104 |
+| **Total** | **25,710** | **13,995** | **14,209** | **16,384** | **16,501** |
+
+Holbrook spelling precision rose from 90.0% to 90.4%. The checker flagged one fewer tagged
+error there (1,532 instead of 1,533). Detection counts held steady on the other four sets.
+On JFLEG, 462 of 631 first fixes helped (73.2%, up from 72.2%). Sentence recall stayed at
+63.9% and the checker flagged the same number of corrected sentences (156 of 2,988).
+
+### Performance
+
+The full Wordwarden benchmark took a median of 43 ms to check 514 new words, compared with
+24 ms in the previous run. Both were below the 100 ms target. To check the difference, we
+also ran the same seven timed passages in five fresh processes per version, alternating the
+order. The median of those runs was 60 ms before and 49 ms after. The ranges overlapped
+(42–76 ms before, 40–76 ms after), so the timings give no clear evidence of a speed change.
+These runs measured Wordwarden alone.
+
+Long documents with repeated mistakes took less time to recheck. In two local runs, changing
+a page number after 1,000 copies of “I seen the ship.” took 89–91 ms before and 7–8 ms after.
+Both versions found all 1,000 mistakes. A short paragraph with seven typos took about 3 ms
+in both versions. These are medians of 11 checks after four warm-ups with the bundled engine
+in Node.js. The speed test above measures new text.
 
 ## Changes — 2026-12-15
 
@@ -321,7 +385,7 @@ Fixes in the "after" run:
 - `IntroductoryComma` only at a sentence start ("can therefore adapt" and "instead of" stay clean).
 - `CompoundSubjectAgreement` skips a new clause ("others and he has succeeded").
 - `SingularSubjectHave` skips collective and plural-sense nouns ("the youth have") and pronouns ("that I have").
-- Personal and bundled words are suggested only for near misses (no "Chicugta → chatgpt").
+- Wordwarden suggests personal and bundled words only for near misses.
 - `PluralQuantityUnit` skips modifiers after "a"/"an" ("a two week trip" → "two-week").
 - `IndefiniteSubjectAgreement` flags "Everyone know" at a sentence start.
 - A common finished word at the end ("tomorrow") is no longer treated as half-typed, so missing end

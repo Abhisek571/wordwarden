@@ -87,34 +87,53 @@ function preserveCase(source: string, replacement: string): string {
 
 export type ConfusedWord = Readonly<{ start: number; end: number; original: string; replacement: string }>;
 
+// "Meet you next week" takes an object. "Give me you last name" still needs a possessive.
+const WEEKDAYS = new Set(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
+const TIME_UNITS = new Set(['time', 'morning', 'afternoon', 'evening', 'night', 'week', 'weekend', 'month', 'year']);
+const RELATIVE_DAYS = new Set(['today', 'tomorrow', 'tonight', 'yesterday']);
+const RECEIVERS = new Set(['me', 'us', 'him', 'her', 'them']);
+
+/** Check for an object before a time or place phrase, as in “meet you next week”. */
+export function isObjectYou(text: string, end: number, previous: string | undefined): boolean {
+  // At a sentence start or after a recipient, “you Monday schedule” still needs “your”.
+  if (!previous || RECEIVERS.has(previous)) return false;
+  const following = /^[\t\p{Zs}]+([a-z]+)\b(?:[\t\p{Zs}]+([a-z]+)\b)?/iu.exec(text.slice(end));
+  const first = following?.[1]?.toLowerCase();
+  if (!first) return false;
+  if (WEEKDAYS.has(first) || RELATIVE_DAYS.has(first)) return true;
+  const second = following?.[2]?.toLowerCase();
+  if (!second) return false;
+  if (first === 'next' && (second === 'door' || second === 'to')) return true;
+  return (first === 'next' || first === 'last' || first === 'this') && (WEEKDAYS.has(second) || TIME_UNITS.has(second));
+}
+
 /** Words from the confusion sets whose neighbours clearly belong to another member of the set. */
 export function findConfusedWords(text: string, pairs: WordPairs): readonly ConfusedWord[] {
   const found: ConfusedWord[] = [];
-  const tokens = [...text.matchAll(/[\p{L}'’]+/gu)].map((match) => Object.freeze({
-    start: match.index ?? 0,
-    end: (match.index ?? 0) + match[0].length,
-    text: match[0],
-    word: match[0].toLocaleLowerCase('en').replaceAll('’', "'"),
-  }));
-  tokens.forEach((token, index) => {
-    const before = tokens[index - 1];
-    const after = tokens[index + 1];
-    if (before === undefined || after === undefined) return;
-    let alternatives = ALTERNATIVES.get(token.word);
-    if (token.word === 'wood' || VERB_AFTER_MODAL.has(token.word)) {
-      const subject = tokens[index - 2];
-      const adjacent = subject !== undefined && /^\s+$/u.test(text.slice(subject.end, before.start));
-      const verb = verbAlternative(adjacent ? subject.word : undefined, before.word, token.word, after.word);
-      if (verb !== undefined) alternatives = [verb];
+  let subject: string | undefined;
+  let previous: string | undefined;
+  let token: { start: number; end: number; original: string; word: string } | undefined;
+  // Only the last three words matter when the right neighbour arrives. Punctuation and line breaks reset them.
+  for (const { 0: original, index: start } of text.matchAll(/[\p{L}'’]+/gu)) {
+    const word = original.toLowerCase().replaceAll('’', "'");
+    if (token && !/^[\t\p{Zs}]+$/u.test(text.slice(token.end, start))) {
+      subject = undefined;
+      previous = undefined;
+      token = undefined;
     }
-    if (alternatives === undefined) return;
-    // Only plain spaces may separate the three words: a comma or full stop breaks the pair.
-    if (!/^\s+$/u.test(text.slice(before.end, token.start)) || !/^\s+$/u.test(text.slice(token.end, after.start))) return;
-    const best = bestAlternative(pairs, before.word, token.word, after.word, alternatives);
-    if (best === undefined) return;
-    found.push(Object.freeze({
-      start: token.start, end: token.end, original: token.text, replacement: preserveCase(token.text, best),
-    }));
-  });
+    if (token && previous && !(token.word === 'you' && isObjectYou(text, token.end, previous))) {
+      const verb = verbAlternative(subject, previous, token.word, word);
+      const alternatives = verb === undefined ? ALTERNATIVES.get(token.word) : [verb];
+      const best = alternatives && bestAlternative(pairs, previous, token.word, word, alternatives);
+      if (best !== undefined) {
+        found.push(Object.freeze({
+          start: token.start, end: token.end, original: token.original, replacement: preserveCase(token.original, best),
+        }));
+      }
+    }
+    subject = previous;
+    previous = token?.word;
+    token = { start, end: start + original.length, original, word };
+  }
   return Object.freeze(found);
 }

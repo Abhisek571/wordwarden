@@ -19,7 +19,7 @@ export type SpellingRanker = Readonly<{
   rank(token: string, coreCandidates: readonly string[], context?: WordContext): readonly string[];
   /** Every candidate `rank` chose its three from, best first, with what it was ranked by; the benchmarks read it. */
   candidateEvidence(token: string, coreCandidates: readonly string[], context?: WordContext): readonly CandidateEvidence[];
-  hasPrefixCompletion(token: string): boolean;
+  hasPrefixCompletion(token: string, nounPosition?: boolean): boolean;
   /** Whether the dialect's own dictionary has this word ("dreamed" in British English, "larrikin" in Australian). */
   accepts(word: string): boolean;
   /** Adds personal words, as if they had been given when the ranker was made. */
@@ -154,6 +154,7 @@ function frequencyIndex(entries: readonly FrequencyEntry[]): Readonly<{
 }
 
 const SOUND_CANDIDATE_LIMIT = 20;
+const MIN_DISTINCTIVE_SOUND_KEY = 4;
 
 // How far a word that sounds right may be in spelling: "nite" is three edits from "night".
 function soundEditLimit(token: string): number {
@@ -456,23 +457,34 @@ function farLimit(token: string): number {
 }
 
 const RANK_CACHE_SIZE = 2000;
+const MIN_FINISHED_WORD_LENGTH = 4;
+const MIN_FINISHED_WORD_COUNT = 100;
+const COMMON_COMPLETION_RATIO = 2;
+const FRAGMENT_COMPLETION_RATIO = 10;
 
 const CONTEXT_FLOOR = 0.01;
 const CONTEXT_CEILING = 100;
+// Approximate word total in the bundled news vocabulary, after filtering and rounding.
+const PAIR_CORPUS_WORDS = 37_000_000;
 
-// How much of a word's use in news text is next to this neighbour: "of the" is 238,000 of the 2.35M uses
-// of "the", so "the" after "of" is ×10, while "from" hardly ever follows "the", so it is ×0.01 (the floor).
-// A word the pair data does not know gets ×1: there is no evidence either way.
-function neighbourFit(pairs: WordPairs, word: string, pairCount: number): number {
-  const total = pairs.wordCount(word);
-  if (total === 0) return 1;
-  return Math.min(CONTEXT_CEILING, Math.max(CONTEXT_FLOOR, (100 * (pairCount + 1)) / (total + 100)));
+// Compare observed pairs with the count expected if the words occurred independently.
+// Adding one to both counts keeps sparse pairs close to neutral.
+function neighbourFit(observed: number, expected: number): number {
+  return Math.min(CONTEXT_CEILING, Math.max(CONTEXT_FLOOR, (observed + 1) / (expected + 1)));
 }
 
-function contextFit(pairs: WordPairs, word: string, context: WordContext): number {
-  const before = context.previous === undefined ? 1 : neighbourFit(pairs, word, pairs.pairCount(context.previous, word));
-  const after = context.next === undefined ? 1 : neighbourFit(pairs, word, pairs.pairCount(word, context.next));
-  return before * after;
+/** Score candidates against the same neighbours. Unknown words provide no evidence. */
+function createContextScorer(pairs: WordPairs, { previous, next }: WordContext): (word: string) => number {
+  const left = previous === undefined ? 0 : pairs.wordCount(previous) / PAIR_CORPUS_WORDS;
+  const right = next === undefined ? 0 : pairs.wordCount(next) / PAIR_CORPUS_WORDS;
+  if (left === 0 && right === 0) return () => 0;
+  return (word) => {
+    const count = pairs.wordCount(word);
+    if (count === 0) return 0;
+    const before = previous && left > 0 ? neighbourFit(pairs.pairCount(previous, word), left * count) : 1;
+    const after = next && right > 0 ? neighbourFit(pairs.pairCount(word, next), right * count) : 1;
+    return Math.log2(before * after);
+  };
 }
 
 // A dropped initial loses the first-letter signal even when every other letter is correct.
@@ -535,11 +547,10 @@ export const RANK_WEIGHTS: RankWeights = Object.freeze({
   endingMatch: -1,
   byEar: 0.63,
   slip: 1,
-  context: 0.75,
+  context: 2.5,
   droppedG: 6,
-  // Set by hand, not fitted: the benchmarks have no user's dictionary to learn it from. It is the smallest weight with
-  // which a personal or bundled word one slip away ("OpenAl" for "OpenAI") outranks a common word two letters off
-  // ("Open"), as when distance was a hard tier.
+  // The benchmarks have no personal dictionaries. This weight lets a personal
+  // or bundled word one slip away outrank a common word two letters away.
   personal: 16,
   twoEdits: -6.12,
   threeEdits: -11.5,
@@ -576,7 +587,7 @@ export function createSpellingRankerFromData(
   weights: RankWeights = RANK_WEIGHTS,
 ): SpellingRanker {
   const checker = nspell(dictionary.aff, dictionary.dic);
-  const personalCandidates: string[] = [];
+  const personalCandidates: { word: string; key: string; letters: number }[] = [];
   const personalCompletionPrefixes = new Set<string>();
   // The same misspelling next to the same words gets the same suggestions; most of a text is the same as at the
   // last check. Most recently used last.
@@ -592,7 +603,7 @@ export function createSpellingRankerFromData(
           personalCompletionPrefixes.add(normalizedWord.slice(0, length));
         }
       }
-      personalCandidates.push(word);
+      personalCandidates.push({ word, key: normalizedWord, letters: letterSet(normalizedWord) });
       checker.add(word);
       checker.add(normalizedWord);
     }
@@ -607,8 +618,7 @@ export function createSpellingRankerFromData(
   const logFrequencies = Float64Array.from(frequencies.sortedWords, (word) => Math.log2(1 + frequencyOf(word)));
 
   /** The common words that have most letters in common with the token, likeliest first. */
-  function lookalikes(token: string): readonly string[] {
-    const tokenLetters = letterSet(token);
+  function lookalikes(token: string, tokenLetters: number): readonly string[] {
     const found: { word: string; score: number }[] = [];
     // The whole list is gone through, so the cheap tests come first.
     for (let index = 0; index < letterSets.length; index += 1) {
@@ -696,22 +706,32 @@ export function createSpellingRankerFromData(
       : undefined;
     // Personal and bundled words are offered only for near misses, never for unrelated typos.
     const personalLimit = normalizedToken.length <= 4 ? 1 : 2;
-    const nearPersonal = personalCandidates.filter(
-      (word) => editDistance(normalizedToken, word.toLocaleLowerCase('en')) <= personalLimit,
-    );
+    const tokenLetters = letterSet(normalizedToken);
+    const nearPersonal: string[] = [];
+    const nearPersonalKeys = new Set<string>();
+    for (const { word, key, letters } of personalCandidates) {
+      // One edit changes the length by at most one and adds or removes at most two distinct letters.
+      if (Math.abs(key.length - normalizedToken.length) > personalLimit) continue;
+      if (bitCount(letters ^ tokenLetters) > 2 * personalLimit) continue;
+      if (editDistance(normalizedToken, key) > personalLimit) continue;
+      nearPersonal.push(word);
+      nearPersonalKeys.add(key);
+    }
     // Words spelt by ear ("fone", "becos") are often too far from the right word for the edits above.
     // Only plain letters can be read aloud: "don;t" sounds nothing like "donate".
     const spokenToken = /^[a-z]+$/u.test(normalizedToken);
     const tokenKey = phoneticKey(normalizedToken);
     const soundLimit = soundEditLimit(normalizedToken);
+    // A long sound key can recover "konversashun" even when the first vowel or ending differs.
+    // The shared distance limit still applies, and only close sound matches get the scoring bonus.
+    const distinctive = normalizedToken.length > 3 && tokenKey.length >= MIN_DISTINCTIVE_SOUND_KEY;
     const soundCandidates = (spokenToken ? frequencies.soundGroups.get(tokenKey) ?? [] : [])
       .slice(0, SOUND_CANDIDATE_LIMIT)
       .filter((word) => (
-        soundsLike(normalizedToken, tokenKey, word) &&
-        editDistance(normalizedToken, word) <= soundLimit &&
+        ((distinctive && !SWEARING.test(word)) ||
+          (soundsLike(normalizedToken, tokenKey, word) && editDistance(normalizedToken, word) <= soundLimit)) &&
         checker.correct(word)
       ));
-    const nearPersonalKeys = new Set(nearPersonal.map((word) => word.toLocaleLowerCase('en')));
     const candidates = [
       ...(knownForm === undefined ? [] : [knownForm]),
       ...(droppedG === undefined ? [] : [droppedG]),
@@ -720,7 +740,7 @@ export function createSpellingRankerFromData(
       ...coreCandidates,
       ...editCandidates.map((edit) => displayFor(edit, lowercaseToken)),
       ...soundCandidates.map((word) => displayFor(word, lowercaseToken)),
-      ...(spokenToken ? lookalikes(normalizedToken) : [])
+      ...(spokenToken ? lookalikes(normalizedToken, tokenLetters) : [])
         .map((word) => displayFor(word, lowercaseToken))
         .filter((word) => checker.correct(word)),
     ];
@@ -748,16 +768,14 @@ export function createSpellingRankerFromData(
 
     const tokenConsonants = consonants(normalizedToken);
     const likelihoodOf = createSlipScorer(slipTable, normalizedToken);
+    const contextScore = createContextScorer(wordPairs, context);
     const reach = farLimit(normalizedToken);
-    const ranked = [...unique.values()]
-      .filter((candidate) => {
-        const normalizedCandidate = candidate.toLocaleLowerCase('en');
-        return normalizedCandidate === knownForm || structuralMatch(normalizedToken, normalizedCandidate) ||
-          nearPersonalKeys.has(normalizedCandidate) || editDistance(normalizedToken, normalizedCandidate) <= reach;
-      })
-      .map((candidate) => {
-        const normalizedCandidate = candidate.toLocaleLowerCase('en');
+    const ranked = [...unique]
+      .flatMap(([normalizedCandidate, candidate]) => {
         const distance = editDistance(normalizedToken, normalizedCandidate);
+        const structural = structuralMatch(normalizedToken, normalizedCandidate);
+        const personal = nearPersonalKeys.has(normalizedCandidate);
+        if (distance > reach && normalizedCandidate !== knownForm && !structural && !personal) return [];
         // Two or more edits that keep the sound ("nite" for "night") were spelt by ear, not mistyped.
         const byEar = spokenToken && distance >= 2 && soundsLike(normalizedToken, tokenKey, normalizedCandidate);
         const commonTypo = isCommonTypoOf(normalizedToken, normalizedCandidate);
@@ -773,9 +791,9 @@ export function createSpellingRankerFromData(
           byEar: Number(byEar),
           // Which letters slipped only tells mistypings apart; a word spelt by ear is judged by its sound.
           slip: distance <= 2 && !byEar ? slipWeight(normalizedToken, normalizedCandidate) / 10 : 0,
-          context: Math.log2(contextFit(wordPairs, normalizedCandidate, context)),
+          context: contextScore(normalizedCandidate),
           droppedG: Number(normalizedCandidate === droppedG),
-          personal: Number(nearPersonalKeys.has(normalizedCandidate)),
+          personal: Number(personal),
           twoEdits: Number(rankDistance === 2),
           threeEdits: Number(rankDistance === 3),
           moreEdits: Number(rankDistance > 3),
@@ -790,7 +808,7 @@ export function createSpellingRankerFromData(
           candidate,
           // "advices" is a plural that should not be one, not a possessive: "advice's" is no closer than "advice".
           // After words like "that" or "let" the 's is a contraction ("thats" → "that's").
-          structural: structuralMatch(normalizedToken, normalizedCandidate) &&
+          structural: structural &&
             !(normalizedCandidate === `${normalizedToken.slice(0, -1)}'s` &&
               frequencyOf(normalizedToken.slice(0, -1)) > 0 && !CONTRACTION_BASES.has(normalizedToken.slice(0, -1))),
           distance,
@@ -848,21 +866,25 @@ export function createSpellingRankerFromData(
     return Object.freeze(caseFix === undefined ? evidence : [Object.freeze({ word: caseFix, tier: 3, signals: NO_SIGNALS }), ...evidence]);
   }
 
-  function hasPrefixCompletion(token: string): boolean {
+  function hasPrefixCompletion(token: string, nounPosition = false): boolean {
     const normalizedToken = token.toLocaleLowerCase('en');
     if (normalizedToken.length < 2) return false;
     if (personalCompletionPrefixes.has(normalizedToken)) return true;
     const index = lowerBound(frequencies.sortedWords, normalizedToken);
     const first = frequencies.sortedWords[index];
     const tokenCount = first === normalizedToken ? frequencies.counts.get(normalizedToken) ?? 0 : 0;
-    // A finished common word ("tomorrow") is not an unfinished rare one ("tomorrows").
-    let completionCount = -1;
+    // Require stronger evidence for extending a likely noun, but still wait on
+    // short or rare prefixes ("lab" → "label") and unknown words.
+    const common = normalizedToken.length >= MIN_FINISHED_WORD_LENGTH && tokenCount >= MIN_FINISHED_WORD_COUNT;
+    const threshold = common && nounPosition && checker.correct(normalizedToken)
+      ? tokenCount * COMMON_COMPLETION_RATIO
+      : tokenCount / (common ? COMMON_COMPLETION_RATIO : FRAGMENT_COMPLETION_RATIO);
     for (let offset = first === normalizedToken ? 1 : 0; offset <= 50; offset += 1) {
       const candidate = frequencies.sortedWords[index + offset];
       if (candidate === undefined || !candidate.startsWith(normalizedToken)) break;
-      completionCount = Math.max(completionCount, frequencies.counts.get(candidate) ?? 0);
+      if ((frequencies.counts.get(candidate) ?? 0) >= threshold) return true;
     }
-    return completionCount >= 0 && (tokenCount === 0 || completionCount * 10 >= tokenCount);
+    return false;
   }
 
   function accepts(word: string): boolean {

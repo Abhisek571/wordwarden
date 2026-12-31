@@ -30,6 +30,7 @@ describe('grammar in context', () => {
     ['The list of items are missing.', 'are', 'is'],
     ['My friends at the office was late.', 'was', 'were'],
     ['The dogs in the park barks at strangers.', 'barks', 'bark'],
+    ['The dogs in the park has had enough exercise.', 'has', 'have'],
     ['The books on the shelf has dust on them.', 'has', 'have'],
     ['The number of students have increased.', 'have', 'has'],
     ['The children in the room is quiet.', 'is', 'are'],
@@ -43,6 +44,8 @@ describe('grammar in context', () => {
     ['How are you.', '.', '?'],
     ['Where are you going.', '.', '?'],
     ['Do you know the answer.', '.', '?'],
+    ['Does it work.', '.', '?'],
+    ['Have you read this book.', '.', '?'],
     ['Are you coming home.', '.', '?'],
     ['When will you leave.', '.', '?'],
   ])('corrects only the intended word or mark in %s', async (text, original, replacement) => {
@@ -72,6 +75,11 @@ describe('grammar in context', () => {
     'The number of students has increased.',
     'The result of the tests shows progress.',
     'The effects of the medicine have faded.',
+    'The results of the test runs were consistent.',
+    'The effects of the peace talks are unclear.',
+    'The results of the test runs can be shared.',
+    'The results of the test runs might be wrong.',
+    'The effects of the peace talks haven’t been studied.',
     'The children in the room are quiet.',
     'The people in the office have left.',
     'The majority of students are happy.',
@@ -102,6 +110,9 @@ describe('grammar in context', () => {
     'I know where you are.',
     'What a lovely day.',
     'Please tell me where you are going.',
+    'Do it now.',
+    'Have it ready by Monday.',
+    'Do it again. Have it delivered tomorrow.',
     'Could you please send me the report.',
     'Had I known, I would have stopped.',
     'Were I in charge, I would wait.',
@@ -112,6 +123,24 @@ describe('grammar in context', () => {
     'Have you read this book?',
   ])('leaves this alone: %s', async (text) => {
     expect(await engine.lint(text)).toEqual([]);
+  });
+
+  it('keeps the comma and final mark usable separately in the production engine', async () => {
+    const input = 'When the meeting ended we reviewed the plan';
+    const punctuation = async (text: string) => (await engine.lint(text))
+      .filter((issue) => issue.category === 'punctuation')
+      .map((issue) => issue.replacements[0]);
+    expect(await punctuation(input)).toEqual(['ended,', 'plan.']);
+    expect(await punctuation('When the meeting ended, we reviewed the plan')).toEqual(['plan.']);
+    expect(await punctuation(input + '.')).toEqual(['ended,']);
+    expect(await punctuation('When the meeting ended, we reviewed the plan.')).toEqual([]);
+    expect(await punctuation('When did you finish the plan')).toEqual(['plan?']);
+  });
+
+  it('adds a full stop to an unfinished command with an object pronoun', () => {
+    expect(lintSupplementalGrammar('Have it ready by Monday')).toMatchObject([{
+      ruleId: 'SentenceEndingPunctuation', replacements: ['Monday.'],
+    }]);
   });
 
   it('checks consecutive direct questions and leaves abbreviations alone', () => {

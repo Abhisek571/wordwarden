@@ -66,13 +66,20 @@ async function change(patch: Partial<TypeCheckSettings>): Promise<void> {
   await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
 }
 
-async function stopChecking(area: HTMLTextAreaElement, word: string): Promise<void> {
+function openSuggestion(area: HTMLTextAreaElement, word: string): void {
   area.selectionStart = area.selectionEnd = TEXT.indexOf(word) + 1;
   area.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true, composed: true }));
-  const button = shadow?.querySelector<HTMLButtonElement>('[data-testid="stop-rule"]');
-  if (button === null || button === undefined) throw new Error('The card has no "Stop checking this".');
+}
+
+async function choose(action: string): Promise<void> {
+  const button = shadow?.querySelector<HTMLButtonElement>(`[data-testid="${action}"]`);
+  if (!button) throw new Error(`Missing suggestion action: ${action}`);
   button.click();
   await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+}
+
+function badge(): Element | null {
+  return shadow?.querySelector('[data-testid="status-badge"]') ?? null;
 }
 
 beforeEach(() => {
@@ -138,7 +145,8 @@ describe('changing what is checked', () => {
   it('turns a rule off from its card and says how to undo it', async () => {
     runtime.issues = [issueOf('RepeatedWords', 'pizza')];
     const area = await checkField({});
-    await stopChecking(area, 'pizza');
+    openSuggestion(area, 'pizza');
+    await choose('stop-rule');
     expect(runtime.settings.disabledRules).toEqual(['RepeatedWords']);
     expect(runtime.checks).toBe(2);
     expect(shadow?.querySelector('[data-testid="status"]')?.textContent)
@@ -148,7 +156,8 @@ describe('changing what is checked', () => {
   it('switches an extra check off again instead of listing it as a rule', async () => {
     runtime.issues = [issueOf('OxfordComma', 'sushi')];
     const area = await checkField({ extraChecks: { oxfordComma: true, longSentences: true } });
-    await stopChecking(area, 'sushi');
+    openSuggestion(area, 'sushi');
+    await choose('stop-rule');
     expect(runtime.settings.extraChecks).toEqual({ oxfordComma: false, longSentences: true });
     expect(runtime.settings.disabledRules).toEqual([]);
   });
@@ -156,7 +165,6 @@ describe('changing what is checked', () => {
   it('keeps underlines when the default badge is disabled and re-enabled in a focused field', async () => {
     runtime.issues = [issueOf('RepeatedWords', 'pizza')];
     await checkField({});
-    const badge = () => shadow?.querySelector('[data-testid="status-badge"]');
     expect(badge()?.textContent).toBe('1');
     await change({ showBadge: false });
     expect(badge()).toBeNull();
@@ -165,17 +173,86 @@ describe('changing what is checked', () => {
     expect(badge()?.textContent).toBe('1');
     expect(runtime.checks).toBe(1);
   });
+
+  it('keeps the badge hidden when a pending check finishes after blur', async () => {
+    const area = await checkField({});
+    runtime.issues = [issueOf('RepeatedWords', 'pizza')];
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    area.blur();
+    await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+    expect(shadow?.querySelector('[data-testid="issue-mark"]')).not.toBeNull();
+    expect(badge()).toBeNull();
+    await change({ showBadge: false });
+    await change({ showBadge: true });
+    expect(badge()).toBeNull();
+  });
 });
 
-it('ignores just one occurrence until the next edit without changing saved preferences', async () => {
+describe('actions on a suggestion card', () => {
+  it.each(['add-word', 'ignore-always', 'ignore-once'])('rejects %s after the page silently changes the word', async (action) => {
+    runtime.issues = [{ ...issueOf('SpellCheck', 'pizza'), category: 'spelling' }];
+    const area = await checkField({});
+    openSuggestion(area, 'pizza');
+    area.value = TEXT.replace('pizza', 'toast');
+    runtime.issues = [];
+    await choose(action);
+    expect(runtime.settings.dictionary).toEqual([]);
+    expect(runtime.settings.ignoredIssueHashes).toEqual([]);
+    expect(runtime.checks).toBe(2);
+    expect(badge()?.getAttribute('data-state')).toBe('clear');
+  });
+
+  it('adds the word on the card when the field is unchanged', async () => {
+    runtime.issues = [{ ...issueOf('SpellCheck', 'pizza'), category: 'spelling' }];
+    const area = await checkField({});
+    openSuggestion(area, 'pizza');
+    await choose('add-word');
+    expect(runtime.settings.dictionary).toEqual(['pizza']);
+  });
+
+  it('accepts an unchanged card while the refocus check is still pending', async () => {
+    runtime.issues = [issueOf('RepeatedWords', 'pizza')];
+    const area = await checkField({});
+    openSuggestion(area, 'pizza');
+    area.blur();
+    area.focus();
+    await choose('ignore-once');
+    expect(shadow?.querySelectorAll('[data-testid="issue-mark"]')).toHaveLength(0);
+    expect(badge()?.getAttribute('data-state')).toBe('clear');
+  });
+
+  it('keeps the count and marks in sync when saving and resetting ignored suggestions', async () => {
+    const first = issueOf('RepeatedWords', 'pizza');
+    runtime.issues = [first, issueOf('OxfordComma', 'sushi')];
+    const area = await checkField({});
+    openSuggestion(area, 'pizza');
+    await choose('ignore-always');
+    expect(runtime.settings.ignoredIssueHashes).toEqual([first.issueHash]);
+    expect(shadow?.querySelectorAll('[data-testid="issue-mark"]')).toHaveLength(1);
+    expect(badge()?.textContent).toBe('1');
+    await change({ ignoredIssueHashes: [first.issueHash, 'OxfordComma'] });
+    expect(shadow?.querySelectorAll('[data-testid="issue-mark"]')).toHaveLength(0);
+    expect(badge()?.getAttribute('data-state')).toBe('clear');
+    expect(runtime.checks).toBe(1);
+    await change({ ignoredIssueHashes: [] });
+    expect(shadow?.querySelectorAll('[data-testid="issue-mark"]')).toHaveLength(2);
+    expect(badge()?.textContent).toBe('2');
+  });
+});
+
+it('ignores one occurrence after refocusing the same text, until the next edit', async () => {
   const first = issueOf('RepeatedWords', 'pizza');
   runtime.issues = [first, { ...issueOf('RepeatedWords', 'sushi'), id: 'second' }];
   const area = await checkField({});
-  area.selectionStart = area.selectionEnd = first.range.start + 1;
-  area.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true }));
-  shadow?.querySelector<HTMLButtonElement>('[data-testid="ignore-once"]')?.click();
+  openSuggestion(area, 'pizza');
+  area.blur();
+  // The background returns fresh objects for the same issues when the field regains focus.
+  runtime.issues = runtime.issues.map((issue) => ({ ...issue }));
+  area.focus();
   await vi.advanceTimersByTimeAsync(PAST_ONE_CHECK_MS);
+  await choose('ignore-once');
   expect(shadow?.querySelectorAll('[data-testid="issue-mark"]')).toHaveLength(1);
+  expect(badge()?.textContent).toBe('1');
   expect(runtime.settings.ignoredIssueHashes).toEqual([]);
   area.value += ' More.';
   area.dispatchEvent(new Event('input', { bubbles: true }));

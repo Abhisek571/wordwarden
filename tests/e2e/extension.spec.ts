@@ -8,6 +8,7 @@ import {
 } from '@playwright/test';
 import { resolve } from 'node:path';
 import { PAGE_STATUS_REQUEST } from '../../src/core/messages';
+import { POPULAR_VOCABULARY } from '../../src/core/popular-vocabulary';
 import type { PageStatus } from '../../src/core/diagnostics';
 
 declare const chrome: typeof import('wxt/browser').browser;
@@ -470,8 +471,7 @@ test('persists the dialect, searches the dictionary, and imports and exports set
   const exported = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { settings: { dialect: string; dictionary: string[] } };
   expect(exported.settings.dialect).toBe('australian');
   expect(exported.settings.dictionary).toEqual(expect.arrayContaining(['TypeCheckTestWord', 'ImportedTestWord']));
-  expect(exported.settings.dictionary).not.toContain('OpenAI');
-  expect(exported.settings.dictionary).not.toContain('SpaceX');
+  for (const word of POPULAR_VOCABULARY) expect(exported.settings.dictionary).not.toContain(word);
   await options.getByTestId('settings-import').setInputFiles({
     name: 'wordwarden-settings.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ format: 'wordwarden-settings', version: 1, settings: { ...exported.settings, dialect: 'canadian' } })),
@@ -523,7 +523,8 @@ test('recognizes bundled brands offline without hiding nearby typos', async () =
   try {
     await context.setOffline(true);
     await page.goto(`chrome-extension://${loadedExtensionId()}/playground.html`);
-    await page.locator('#editor').fill('OpenAI and SpaceX use wrods. openai spacex ChatGPT chatgpt');
+    const names = POPULAR_VOCABULARY.flatMap((word) => [word, word.toLowerCase()]);
+    await page.locator('#editor').fill(['Check these wrods.', ...names].join(' '));
     await expect.poll(async () => {
       const marks = await shadowNodes(cdp, 'issue-mark');
       return marks.map((node) => attributes(node)['aria-label'] ?? '').join(' | ');
@@ -531,7 +532,7 @@ test('recognizes bundled brands offline without hiding nearby typos', async () =
     const labels = (await shadowNodes(cdp, 'issue-mark'))
       .filter((node) => attributes(node).class === 'mark spelling')
       .map((node) => attributes(node)['aria-label'] ?? '').join(' | ');
-    for (const name of ['OpenAI', 'SpaceX', 'openai', 'spacex', 'ChatGPT', 'chatgpt']) {
+    for (const name of names) {
       expect(labels).not.toContain(name);
     }
   } finally {
@@ -805,8 +806,31 @@ test('skips hidden and locked text inside an editor', async () => {
   await page.close();
 });
 
+test('applies the opening comma and final mark as separate corrections', async () => {
+  const { page, cdp } = await openFixture('two-marks',
+    '<textarea id="field" style="width:500px;height:80px">When the meeting ended we reviewed the plan</textarea>');
+  const field = page.locator('#field');
+  await field.focus();
+  await marksAppear(cdp, 2);
+  for (const [label, expected] of [
+    ['opening clause', 'When the meeting ended, we reviewed the plan'],
+    ['End this sentence', 'When the meeting ended, we reviewed the plan.'],
+  ] as const) {
+    const mark = (await shadowNodes(cdp, 'issue-mark')).find((node) => attributes(node)['aria-label']?.includes(label));
+    if (!mark) throw new Error('Missing punctuation marker for ' + label);
+    await clickShadowNode(page, cdp, mark);
+    await expect.poll(async () => (await shadowNodes(cdp, 'apply-suggestion')).length).toBe(1);
+    const [option] = await shadowNodes(cdp, 'apply-suggestion');
+    if (!option) throw new Error('Missing punctuation suggestion.');
+    await clickShadowNode(page, cdp, option);
+    await expect(field).toHaveValue(expected);
+  }
+  await expect(page.locator('#typecheck-root')).toHaveAttribute('data-state', 'clear');
+  await page.close();
+});
+
 test('keeps what is typed while a slow editor takes a fix', async () => {
-  // Draws every change 150 ms late, as a busy chat box does.
+  // Hold the redraw until typing has started, regardless of when selectionchange fires.
   const { page, cdp } = await openFixture('slow', `
     <div id="field" contenteditable="true" style="width:500px">Say wrods</div>
     <script>
@@ -816,12 +840,13 @@ test('keeps what is typed while a slow editor takes a fix', async () => {
         const fixed = field.textContent;
         field.textContent = 'Say wrods';
         document.getSelection().collapse(field.firstChild, field.firstChild.length);
-        setTimeout(() => {
+        field.dataset.pending = 'true';
+        field.addEventListener('redraw', () => {
           const typed = field.textContent.slice('Say wrods'.length);
           field.textContent = fixed + typed;
           field.dataset.drawn = 'true';
           document.getSelection().collapse(field.firstChild, field.firstChild.length);
-        }, 150);
+        }, { once: true });
       });
     </script>`);
   await page.locator('#field').click();
@@ -838,10 +863,13 @@ test('keeps what is typed while a slow editor takes a fix', async () => {
   await expect.poll(async () => (await shadowNodes(cdp, 'apply-suggestion')).length).toBeGreaterThan(0);
   const [option] = await shadowNodes(cdp, 'apply-suggestion');
   await clickShadowNode(page, cdp, option!);
-  await page.keyboard.type(' now', { delay: 10 });
-  await expect(page.locator('#field')).toHaveAttribute('data-drawn', 'true');
+  const field = page.locator('#field');
+  await expect(field).toHaveAttribute('data-pending', 'true');
+  await page.keyboard.type(' now');
+  await field.dispatchEvent('redraw');
+  await expect(field).toHaveAttribute('data-drawn', 'true');
   await expect(page.locator('#typecheck-root')).toHaveAttribute('data-state', /^(clear|issues)$/u);
-  await expect(page.locator('#field')).toHaveText(/ now$/u);
+  await expect(field).toHaveText('Say words now');
   expect(await page.evaluate(() => (window as unknown as { commands: string[] }).commands)).not.toContain('historyUndo');
   await page.close();
 });

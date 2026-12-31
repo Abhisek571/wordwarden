@@ -159,25 +159,25 @@ describe('production correction dataset evaluation', () => {
         const target = row.target_text ?? '';
         const issues = await engine.lint(input);
         const output = applyFirstSuggestions(input, issues, 'punctuation');
-        const inputSignature = punctuationSignature(input);
         const targetSignature = punctuationSignature(target);
         const outputSignature = punctuationSignature(output);
         const type = row.punctuation_types ?? 'unknown';
         const typeMetrics = punctuationByType.get(type) ?? { examples: 0, exact: 0 };
         typeMetrics.examples += 1;
         if (issues.some((issue) => issue.category === 'punctuation' && issue.replacements.length > 0)) punctuationSuggestedRows += 1;
-        if (outputSignature === targetSignature) {
+        // A comma in the wrong position has the right signature but changes the sentence.
+        const exact = output.toLowerCase() === target.toLowerCase();
+        if (exact) {
           punctuationExactRows += 1;
           typeMetrics.exact += 1;
         }
         punctuationByType.set(type, typeMetrics);
         if (outputSignature.length < targetSignature.length) punctuationMissingRows += 1;
-        if (outputSignature !== targetSignature) punctuationIncorrectRows += 1;
         if (outputSignature.length > targetSignature.length) punctuationUnnecessaryRows += 1;
-        if (outputSignature !== targetSignature) {
+        if (!exact) {
+          punctuationIncorrectRows += 1;
           addRepresentative(punctuationFailures, type, `${input} → ${target} → ${output}`);
         }
-        void inputSignature;
       }
 
       const partialWordIssues = await engine.lint('the const');
@@ -191,7 +191,8 @@ describe('production correction dataset evaluation', () => {
       expect(spellingFalsePositiveRows).toBe(0);
       expect(punctuationOnSpellingRows).toBe(0);
       expect(punctuationSuggestedRows).toBeGreaterThanOrEqual(900);
-      expect(punctuationExactRows).toBeGreaterThanOrEqual(1_800);
+      expect(punctuationExactRows).toBeGreaterThanOrEqual(3_800);
+      expect(punctuationByType.get('comma+period')?.exact).toBeGreaterThanOrEqual(550);
       expect(punctuationUnnecessaryRows).toBe(0);
       const report = Object.freeze({
         spelling: {

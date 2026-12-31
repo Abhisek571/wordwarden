@@ -29,8 +29,9 @@ Changes save automatically.
 **To hide the number or green tick in text boxes**, go to **Appearance & keyboard** and turn off
 **Badge in the text box**. The badge is on by default. Underlines and suggestions work either way.
 
-Choose **Ignore once** on a suggestion to hide that occurrence until you edit the field or switch
-to another one. **Add to ignore list** saves the choice for future checks.
+Choose **Ignore once** to hide a suggestion until you edit the field or switch to another one.
+**Add to ignore list** saves the choice for future checks. The count updates as soon as you
+ignore a suggestion. To see saved suggestions again, choose **Reset ignored suggestions** in Settings.
 
 - **Checking:** dialect, which kinds of mistake to check, extra checks (Oxford comma, long sentences), and the rules
   turned off with **Stop checking this** on a suggestion.
@@ -52,8 +53,8 @@ The LibreOffice add-on has its own, smaller settings page.
   boxes, draws the underlines and suggestion card in a closed shadow root, and applies a fix only when the
   user picks one. Wordwarden skips corrections that cross locked content, such as a mention or an image.
   If a replacement would exceed a field's character limit, the original text stays in place.
-- **One checker for all tabs:** the engine runs in the background script and every tab sends its text there,
-  so extra tabs add little memory.
+- **One checker for all tabs.** Tabs share a local engine and your personal dictionary. If text changes
+  in a hidden tab, Wordwarden waits until you return and checks the latest version.
 - **Core engine:** Wordwarden core, our own grammar and spelling engine, written in Rust and compiled to
   WebAssembly (see [`core`](core/README.md)). Releases up to 1.5.2 were built on
   [Harper](https://github.com/Automattic/harper)'s engine, run through the `harper.js` package. Wordwarden core
@@ -61,10 +62,12 @@ The LibreOffice add-on has its own, smaller settings page.
   extension no longer uses Harper or `harper.js`. It uses about a quarter of Harper's memory, starts in half the
   time, checks new text about three times as fast, and gives Wordwarden's ranker more spelling suggestions to
   choose from.
-- **On top of the core:** Wordwarden's own layer: nspell with Hunspell dictionaries for spelling, a ranker
-  that orders suggestions by edit cost, sound, word frequency and the surrounding words, and extra local
-  grammar rules. Findings are kept per section of text, so a check after typing only redoes the part that
-  changed.
+- **Spelling suggestions.** Wordwarden checks words with nspell and Hunspell dictionaries. It weighs
+  spelling, sound, word frequency and neighbouring words on the same line. For example, “the speen
+  limit” brings “speed” to the top of the list.
+- **Grammar and punctuation.** Wordwarden reuses core findings for unchanged sections and checks the
+  surrounding text. In “When the meeting ended we reviewed the plan”, it suggests a comma after
+  “ended” and a full stop after “plan”. You can apply either suggestion first.
 - **LibreOffice add-on:** a Python UNO component that runs the same engine with a bundled Node.js.
 
 | Folder | What is in it |

@@ -7,6 +7,7 @@ import canadian from 'dictionary-en-ca';
 import british from 'dictionary-en-gb';
 import subtlex from 'subtlex-word-frequencies';
 import type { EnglishDialect } from '#/core/types';
+import { POPULAR_VOCABULARY } from '#/core/popular-vocabulary';
 import { DELETION, DOUBLE_DROP, SUBSTITUTION } from '#/engines/edit-costs';
 import { phoneticKey } from '#/engines/phonetic-key';
 import {
@@ -90,30 +91,43 @@ describe('local spelling ranker', () => {
     const ranker = createSpellingRankerFromData(
       dictionaryText(american),
       frequencies,
-      Object.freeze(['OpenAI']),
+      Object.freeze(['GraphQL']),
     );
-    expect(ranker.rank('OPENAL', Object.freeze([]))).toContain('OpenAI');
+    expect(ranker.rank('GRAPHOL', Object.freeze([]))).toContain('GraphQL');
   });
 
   it('offers personal and bundled words only for near misses', () => {
     const ranker = createSpellingRankerFromData(
       dictionaryText(american),
       frequencies,
-      Object.freeze(['ChatGPT', 'Docker', 'OpenAI']),
+      POPULAR_VOCABULARY,
     );
     const suggestions = ranker.rank('Chicugta', Object.freeze([]));
-    expect(suggestions).not.toContain('ChatGPT');
-    expect(suggestions).not.toContain('Docker');
+    for (const word of POPULAR_VOCABULARY) expect(suggestions).not.toContain(word);
     expect(ranker.rank('Dokcer', Object.freeze([]))).toContain('Docker');
   });
 
   it('does not let bundled brand prefixes suppress sentence punctuation', () => {
     const ranker = createSpellingRankerFromData(
-      { aff: 'SET UTF-8', dic: '1\nhello' }, [], ['SpaceX', 'ChatGPT', 'PersonalTerm'],
+      { aff: 'SET UTF-8', dic: '1\nhello' }, [], [...POPULAR_VOCABULARY, 'PersonalTerm'],
     );
     expect(ranker.hasPrefixCompletion('space')).toBe(false);
     expect(ranker.hasPrefixCompletion('chat')).toBe(false);
     expect(ranker.hasPrefixCompletion('personal')).toBe(true);
+  });
+
+  it('keeps near personal words across case, accents, swaps and length differences', () => {
+    const ranker = createSpellingRankerFromData({ aff: 'SET UTF-8', dic: '1\nhello' }, [], ['Brindle']);
+    const personal = (token: string) => ranker.candidateEvidence(token, [])
+      .filter(({ signals }) => signals.personal === 1)
+      .map(({ word }) => word);
+    expect(personal('brindel')).toEqual(['Brindle']);
+    expect(personal('brinxye')).toEqual(['Brindle']);
+    expect(personal('brind')).toEqual(['Brindle']);
+    expect(personal('brin')).toEqual([]);
+    expect(ranker.rank('zolena', [])).toEqual([]);
+    ranker.addWords(['Zoléna']);
+    expect(ranker.rank('zolena', [])).toEqual(['Zoléna']);
   });
 
   it('identifies strict spelling prefix completions', () => {
@@ -141,6 +155,37 @@ describe('local spelling ranker', () => {
     );
     expect(ranker.hasPrefixCompletion('tomorrow')).toBe(false);
     expect(ranker.hasPrefixCompletion('tomor')).toBe(true);
+  });
+
+  it('distinguishes common inflections from more likely completions', () => {
+    const ranker = createSpellingRankerFromData({ aff: 'SET UTF-8', dic: '4\nreport\nreports\nstar\nstart' }, [
+      { word: 'report', count: 5000 }, { word: 'reports', count: 1200 },
+      { word: 'star', count: 4000 }, { word: 'start', count: 17000 },
+    ], []);
+    expect(ranker.hasPrefixCompletion('report')).toBe(false);
+    expect(ranker.hasPrefixCompletion('repor')).toBe(true);
+    expect(ranker.hasPrefixCompletion('star')).toBe(true);
+  });
+
+  it('allows a likely noun to finish while still waiting for strong or personal continuations', () => {
+    const ranker = createSpellingRankerFromData({ aff: 'SET UTF-8', dic: '4\ndesign\ndesigned\nstar\nstart' }, [
+      { word: 'design', count: 900 }, { word: 'designed', count: 980 },
+      { word: 'star', count: 4000 }, { word: 'start', count: 17000 },
+    ], []);
+    expect(ranker.hasPrefixCompletion('design')).toBe(true);
+    expect(ranker.hasPrefixCompletion('design', true)).toBe(false);
+    expect(ranker.hasPrefixCompletion('star', true)).toBe(true);
+    ranker.addWords(['DesignWorks']);
+    expect(ranker.hasPrefixCompletion('design', true)).toBe(true);
+  });
+
+  it('waits for plausible completions of short and infrequent words', () => {
+    const ranker = createSpellingRankerFromData({ aff: 'SET UTF-8', dic: '4\nlab\nlabel\nvolt\nvoltage' }, [
+      { word: 'lab', count: 2000 }, { word: 'label', count: 500 },
+      { word: 'volt', count: 40 }, { word: 'voltage', count: 15 },
+    ], []);
+    expect(ranker.hasPrefixCompletion('lab')).toBe(true);
+    expect(ranker.hasPrefixCompletion('volt')).toBe(true);
   });
 
   it('keeps core grammar replacements in their original order', () => {
@@ -219,6 +264,11 @@ describe('local spelling ranker with bundled frequencies', () => {
     ['skool', 'school'],
     ['frends', 'friends'],
     ['aterny', 'attorney'],
+    ['repitishun', 'repetition'],
+    ['conneckshun', 'connection'],
+    ['pozishun', 'position'],
+    ['konversashun', 'conversation'],
+    ['espeshly', 'especially'],
   ])('ranks the word that sounds right first: %s', (token, expected) => {
     expect(ranker.rank(token, [])[0]).toBe(expected);
   });
@@ -307,6 +357,23 @@ describe('learned slip costs', () => {
 describe('local spelling ranker with word-pair context', async () => {
   const pairs = parseWordPairs(new Uint8Array(await readFile('public/spelling/pairs.bin')));
   const ranker = createSpellingRankerFromData(dictionaryText(american), subtlex, Object.freeze([]), pairs);
+
+  it.each([
+    ['the', 'speen', 'limit', 'speed'],
+    ['a', 'bruished', 'knee', 'bruised'],
+    ['the', 'prcicing', 'of', 'pricing'],
+  ])('prefers a common phrase in "%s %s %s"', (previous, token, next, expected) => {
+    expect(ranker.rank(token, [], { previous, next })[0]).toBe(expected);
+  });
+
+  it('treats a neighbour outside the local vocabulary as missing evidence', () => {
+    const unknown = 'brindleworks';
+    expect(pairs.wordCount(unknown)).toBe(0);
+    expect(ranker.candidateEvidence('speen', [], { previous: unknown }))
+      .toEqual(ranker.candidateEvidence('speen', []));
+    expect(ranker.rank('speen', [], { previous: unknown, next: 'limit' }))
+      .toEqual(ranker.rank('speen', [], { next: 'limit' }));
+  });
 
   it('lets the words either side pick between equally close fixes', () => {
     expect(ranker.rank('fom', [], { previous: 'the', next: 'of' })[0]).toBe('form');
