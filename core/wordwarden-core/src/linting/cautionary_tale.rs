@@ -135,9 +135,9 @@ mod tests {
     #[test]
     fn catches_in_longer_text() {
         assert_suggestion_result(
-            "The movie presents a cautionary tail about the dangers of AI. It's really scary.",
+            "The movie presents a cautionary tail about the dangers of greed. It's really scary.",
             CautionaryTale::default(),
-            "The movie presents a cautionary tale about the dangers of AI. It's really scary.",
+            "The movie presents a cautionary tale about the dangers of greed. It's really scary.",
         );
     }
 

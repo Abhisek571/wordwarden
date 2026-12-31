@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn does_not_flag_to() {
         assert_lint_count(
-            "Hi, As title suggest i am interested to know if we can run a custom model trained on yolov9 inference running on two GPU-s.",
+            "I am interested to know if we can run the game on an older computer.",
             InterestedIn::default(),
             0,
         );

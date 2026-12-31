@@ -68,18 +68,18 @@ mod tests {
     #[test]
     fn dig_hood() {
         assert_suggestion_result(
-            "But then when we actually like, you know, dig under the hood, what we see so much is that, you know, companies are reporting that they're not seeing the return on investment that they expected from generative AI when you have so many investment dollars already bound up in this vision.",
+            "When we dig under the hood, we find that high shipping costs wiped out most of the savings.",
             DigUnderTheHood::default(),
-            "But then when we actually like, you know, look under the hood, what we see so much is that, you know, companies are reporting that they're not seeing the return on investment that they expected from generative AI when you have so many investment dollars already bound up in this vision.",
+            "When we look under the hood, we find that high shipping costs wiped out most of the savings.",
         );
     }
 
     #[test]
     fn digging_hood() {
         assert_suggestion_result(
-            "But then when we actually like, you know, dig under the hood, what we see so much is that, you know, companies are reporting that they're not seeing the return on investment that they expected from generative AI when you have so many investment dollars already bound up in this vision.",
+            "She is digging under the hood to find the cause.",
             DigUnderTheHood::default(),
-            "But then when we actually like, you know, look under the hood, what we see so much is that, you know, companies are reporting that they're not seeing the return on investment that they expected from generative AI when you have so many investment dollars already bound up in this vision.",
+            "She is looking under the hood to find the cause.",
         );
     }
 

@@ -34,7 +34,7 @@ AFC/ONg
 AFDC/O
 AFN/ON
 AFT/O
-AI/NwSg             # artificial intelligence
+AI/NwSg
 A.I./NwSg
 AIDS/NgJ            # disease
 AK/ON4              # US state (Alaska)
@@ -1675,7 +1675,7 @@ CNBC/Og
 CNC/NgV             # computer numerical control
 CNC'd/VtT           # past
 CNCing/NV6          # present, gerund
-CNN/ONSg            # media company; convolutional neural network
+CNN/ONSg            # media company
 CNS/Ng
 CO/ONg4             # US state (Colorado)
 COBOL/OgS           # programming language
@@ -53976,9 +53976,8 @@ AAC/Ng              # audio format
 AArch64/Og          # see also ARM64
 ACM/Ng
 ADT/NgS             # abstract data type, algebraic data type
-AGI/Sg              # artificial general intelligence
+AGI/Sg
 AMC/NOSg            # old car brand
-#ANN/Ng             # artificial neural network !! TODO causes "Ann" to be flagged by `SpellCheck
 AOC/Og              # US politician Alexandria Ocasio-Cortez
 APFS/Og             # Apple file system
 ARM64/Og            # see also AArch64
@@ -53992,17 +53991,17 @@ AVL tree/NgS        # data structure
 Afroasiatic/OmgJ    # linguistics
 Airbnb/ONSg
 Akismet/Og
-Alexa/Og            # voice assistant
+Alexa/Og
 Alexandre/OgS
 AliExpress/Og
 Alibaba/Og
-AlphaFold/Og        # Google DeepMind project
+AlphaFold/Og
 Altera/Og           # FPGA company
 Ambien/NSg          # insomnia treatment
 AngularJS/Og
 Anker/Sg
 Anki/Og             # flashcard app
-Anthropic/Og        # AI company
+Anthropic/Og
 AppKit/Og           # macOS framework
 Archytas/Sg         # !! please check and comment !! we also have archytas
 Arial/Og            # font
@@ -54016,7 +54015,7 @@ B&B/Ng
 B2B/J               # business-to-business
 BCD/Ng              # binary coded decimal
 BCPL/Ng             # old programming language
-BERT/Og             # Bidirectional Encoder Representations from Transformers
+BERT/Og
 BLM/Ng
 BOM/NSg             # Byte Order Mark
 BPE/NgS             # Byte Pair Encoding
@@ -54062,7 +54061,7 @@ CSON/Ng             # CoffeeScript Object Notation (JSON like format)
 CTE/NS
 CTF/NSg             # capture the flag
 CVE/NSg             # Common Vulnerabilities and Exposures
-ChatGPT/Og          # OpenAI product
+ChatGPT/Og
 Chinesium/Nmg†      # slang for low-grade materials
 ClickHouse/Og
 CloudFront/Og       # CDN service
@@ -54101,7 +54100,7 @@ DX/Ng               # developer experience
 Dashlane/Og         # password manager
 DataDog/Og          # monitoring service
 DeepMind/Og
-DeepSeek/Og         # AI company
+DeepSeek/Og
 Deno/Og
 DevOps/Sg
 Direct3D/Og         # graphics API
@@ -54159,7 +54158,7 @@ Forgejo/Og          # programming forge / git host
 Frankl/Sg
 FreeBSD/Og          # operating system
 FreeType/ONg        # typography library
-GAN/NgS             # generative adversarial network
+GAN/NgS
 GLFW/Og
 GPG/Og              # GNU Privacy Guard
 GPIO/Ng             # general purpose input/output
@@ -54167,7 +54166,7 @@ GPL/Og              # GNU General Public License
 GPLv1/Og
 GPLv2/Og
 GPLv3/Og
-GPT/NSg             # generative pre-trained transformer
+GPT/NSg
 GPU/NS              # graphics processing unit
 GRU/Og              # Russian intelligence agency
 GRUB/Og             # Grand Unified Bootloader
@@ -54177,7 +54176,7 @@ GUID/Og             # globally unique identifier
 Ganeti/Sg
 Gateron/Sg
 GeForce/Og
-GenAI/Nmg           # generative AI
+GenAI/Nmg
 GeoJSON/Og          # geographic data format (JSON based)
 Gerber/Ng           # file format
 Ghidra/Og           # reverse engineering
@@ -54268,7 +54267,7 @@ LEGO/NSg            # official trademark form of Lego
 LFG/Omg             # Lexical Functional Grammar
 LIBOR/N             # London Interbank Offered Rate
 LIDAR/N             # FIXME! elsewhere we have LiDAR
-LLM/NgS             # large language model
+LLM/NgS
 LLVM/Ng             # compiler system
 LOC/9               # source lines of code
 LRU                 # least recently used
@@ -54302,7 +54301,7 @@ M4                  # Apple Silicon
 M5                  # Apple Silicon
 M6                  # Apple Silicon
 MAGA/ONwgS
-MCP/Ng              # model context protocol
+MCP/Ng
 MMO/NgS             # massively multiplayer online
 MMX/Ng              # multimedia extension
 MPC/ONg
@@ -54368,7 +54367,7 @@ OOP/Nmg
 ORM/NOS             # object-relational mapping
 OSINT/Nmg
 Obsidian/Og         # note-taking app
-Ollama/Og           # AI tool
+Ollama/Og
 OpenAI/Og
 OpenBSD/Og          # operating system
 OpenCV/Og
@@ -54422,8 +54421,8 @@ REPL/NgS            # read evaluate print loop
 RFID/ONg            # radio frequency identification
 RISC-V/Og             # cpu architecture
 RJ45/Ng             # ethernet connector
-RL/Nmg              # reinforcement learning
-RNN/NgS             # recurrent neural network
+RL/Nmg
+RNN/NgS
 RPC/ONSg            # remote procedure call
 RPG/NgS             # role-playing game
 RTOS/N              # real-time operating system
@@ -54470,7 +54469,7 @@ Shopify/Og          # company
 Simplenote/Og
 Sino-Tibetan/NmgJ   # linguistics
 Sioyek/Ng
-Siri/Og             # voice assistant
+Siri/Og
 Skia/Og             # 2d graphics library
 Snapchat/Sg
 SolidJS/Og          # ui lib

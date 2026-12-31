@@ -842,11 +842,11 @@ mod tests {
     #[test]
     fn fix_there_are_issue() {
         assert_good_and_bad_suggestions(
-            "Seems like if there are issue with OpenAI, it is still trying to call chat completion and giving type error.",
+            "If there are issue with the printer, check the cable.",
             test_linter(),
             &[
-                "Seems like if there are issues with OpenAI, it is still trying to call chat completion and giving type error.",
-                "Seems like if there is an issue with OpenAI, it is still trying to call chat completion and giving type error.",
+                "If there are issues with the printer, check the cable.",
+                "If there is an issue with the printer, check the cable.",
             ],
             &[],
         );

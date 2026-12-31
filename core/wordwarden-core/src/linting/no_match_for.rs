@@ -101,9 +101,9 @@ pub mod tests {
     #[test]
     fn fix_its_to() {
         assert_suggestion_result(
-            "cuz AI is bull crap and its no match to human voice",
+            "The speaker is loud but its no match to a live band.",
             NoMatchFor::default(),
-            "cuz AI is bull crap and its no match for human voice",
+            "The speaker is loud but its no match for a live band.",
         );
     }
 

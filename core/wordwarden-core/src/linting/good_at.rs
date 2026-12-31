@@ -104,9 +104,9 @@ mod tests {
     #[test]
     fn fix_good_in_being_frugal() {
         assert_suggestion_result(
-            "but we found that Claude is not always very good in being frugal ( Gemini seemed better at it ) .",
+            "We found that Peter is not always very good in being frugal (his brother seemed better at it).",
             GoodAt::default(),
-            "but we found that Claude is not always very good at being frugal ( Gemini seemed better at it ) .",
+            "We found that Peter is not always very good at being frugal (his brother seemed better at it).",
         );
     }
 

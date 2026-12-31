@@ -325,7 +325,7 @@ mod tests {
     fn dont_flag_head() {
         // Can be an adjective in e.g. "the head cook"
         assert_lint_count(
-            "You need to get out if you're the head of an education department and you're not using AI",
+            "You need to get out if you're the head of an education department and you're not listening to your teachers",
             AdjectiveOfA,
             0,
         );

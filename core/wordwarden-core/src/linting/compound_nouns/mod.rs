@@ -391,9 +391,9 @@ mod tests {
     #[test]
     fn fix_big_break_through() {
         assert_suggestion_result(
-            "I think a big break through is needed for AGI so I haven’t been worried about it.",
+            "I think a big break through is needed to bring down the cost of batteries.",
             test_linter(),
-            "I think a big breakthrough is needed for AGI so I haven’t been worried about it.",
+            "I think a big breakthrough is needed to bring down the cost of batteries.",
         )
     }
 }

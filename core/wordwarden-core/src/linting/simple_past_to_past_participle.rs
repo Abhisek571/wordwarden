@@ -374,9 +374,9 @@ mod tests {
     #[test]
     fn correct_ive_went() {
         assert_suggestion_result(
-            "I've went through some tutorials and went back and forth with AI translating programs from one language to the other.",
+            "I've went through the instructions twice and still cannot find the switch.",
             test_linter(),
-            "I've gone through some tutorials and went back and forth with AI translating programs from one language to the other.",
+            "I've gone through the instructions twice and still cannot find the switch.",
         );
     }
 

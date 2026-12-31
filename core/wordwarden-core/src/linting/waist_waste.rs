@@ -151,9 +151,9 @@ mod tests {
     #[test]
     fn waist_of_money() {
         assert_suggestion_result(
-            "Copilot ==Waist of money. It's full of bugs",
+            "This game ==Waist of money. It's full of bugs",
             WaistWaste::default(),
-            "Copilot ==Waste of money. It's full of bugs",
+            "This game ==Waste of money. It's full of bugs",
         );
     }
 

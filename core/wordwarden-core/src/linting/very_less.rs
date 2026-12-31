@@ -161,9 +161,9 @@ mod tests {
     #[test]
     fn too_less_info() {
         assert_suggestion_result(
-            "codex showing too less information when he is think chain.",
+            "The map shows too less information about the roads.",
             VeryLess::default(),
-            "codex showing too little information when he is think chain.",
+            "The map shows too little information about the roads.",
         );
     }
 

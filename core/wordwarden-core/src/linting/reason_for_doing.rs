@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn allow_for_reasons_of_making() {
         assert_no_lints(
-            "That said, and just for reasons of making the simple-openai code more robust, one could verify that it is not null and throw the appropriate exceptions",
+            "Just for reasons of making the code more robust, we could check for missing values.",
             ReasonForDoing::default(),
         );
     }

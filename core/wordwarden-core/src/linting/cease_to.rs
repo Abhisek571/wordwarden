@@ -123,9 +123,9 @@ mod tests {
     #[test]
     fn seizes_to_work() {
         assert_suggestion_result(
-            "Recently, my Azure OpenAI configuartion seizes to work.",
+            "After the update, my printer seizes to work.",
             CeaseTo::default(),
-            "Recently, my Azure OpenAI configuartion ceases to work.",
+            "After the update, my printer ceases to work.",
         )
     }
 

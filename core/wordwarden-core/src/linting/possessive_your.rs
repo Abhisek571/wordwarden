@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn dont_flag_1919_teaches_you() {
         assert_lint_count(
-            "Teaches you PyTorch and many machine learning concepts in a hands-on, code-first way.",
+            "Teaches you Python and basic programming concepts through short exercises.",
             PossessiveYour::default(),
             0,
         );

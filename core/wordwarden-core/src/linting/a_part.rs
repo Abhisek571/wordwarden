@@ -170,11 +170,11 @@ mod tests {
     }
 
     #[test]
-    fn corrects_apart_of_to_a_part_of_openai() {
+    fn corrects_apart_of_before_a_module_name() {
         assert_suggestion_result(
-            "export 'Usage' class as apart of openai.types",
+            "export 'Usage' class as apart of billing.types",
             APart::default(),
-            "export 'Usage' class as a part of openai.types",
+            "export 'Usage' class as a part of billing.types",
         )
     }
 

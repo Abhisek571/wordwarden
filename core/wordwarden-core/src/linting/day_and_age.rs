@@ -285,9 +285,9 @@ mod tests {
     #[test]
     fn fix_day_of_age() {
         assert_suggestion_result(
-            "If you want in this day of age an AI agent can probably implement what you are looking for.",
+            "In this day of age you can pay for parking with your phone.",
             DayAndAge::default(),
-            "If you want in this day and age an AI agent can probably implement what you are looking for.",
+            "In this day and age you can pay for parking with your phone.",
         );
     }
 }

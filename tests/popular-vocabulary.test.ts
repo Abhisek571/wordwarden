@@ -28,22 +28,21 @@ describe('popular vocabulary', () => {
   });
 
   it('merges personal words without mutation and keeps curated canonical casing', () => {
-    const personal = Object.freeze(['openai', 'ExampleWord', 'SPACEX']);
+    const variants = POPULAR_VOCABULARY.flatMap((word) => [word.toLowerCase(), word.toUpperCase()]);
+    const personal = Object.freeze([...variants, 'ExampleWord']);
     const merged = mergePopularVocabulary(personal);
 
-    expect(merged).toContain('OpenAI');
-    expect(merged).toContain('SpaceX');
-    expect(merged).toContain('ExampleWord');
-    expect(merged.filter((word) => word.toLocaleLowerCase('en') === 'openai')).toEqual(['OpenAI']);
-    expect(merged.filter((word) => word.toLocaleLowerCase('en') === 'spacex')).toEqual(['SpaceX']);
-    expect(personal).toEqual(['openai', 'ExampleWord', 'SPACEX']);
+    expect(merged).toEqual([...POPULAR_VOCABULARY, 'ExampleWord']);
+    expect(personal).toEqual([...variants, 'ExampleWord']);
     expect(Object.isFrozen(merged)).toBe(true);
   });
 
   it('recognizes only exact case-insensitive curated tokens', () => {
-    expect(isPopularVocabularyWord('openai')).toBe(true);
-    expect(isPopularVocabularyWord('SPACEX')).toBe(true);
-    expect(isPopularVocabularyWord('OpenAIx')).toBe(false);
+    for (const word of POPULAR_VOCABULARY) {
+      expect(isPopularVocabularyWord(word.toLowerCase())).toBe(true);
+      expect(isPopularVocabularyWord(word.toUpperCase())).toBe(true);
+      expect(isPopularVocabularyWord(`${word}x`)).toBe(false);
+    }
     expect(isPopularVocabularyWord('apple')).toBe(false);
   });
 });

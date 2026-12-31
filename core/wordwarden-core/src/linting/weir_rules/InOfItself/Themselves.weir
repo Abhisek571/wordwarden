@@ -6,5 +6,5 @@ let kind "Usage"
 let becomes ["in themselves", "in and of themselves"]
 
 test "in of themselves" "in and of themselves"
-test "Sure neural networks in of themselves are conceptually simple" "Sure neural networks in themselves are conceptually simple"
-test "Sure neural networks in of themselves are conceptually simple" "Sure neural networks in and of themselves are conceptually simple"
+test "The rules in of themselves are simple." "The rules in themselves are simple."
+test "The rules in of themselves are simple." "The rules in and of themselves are simple."

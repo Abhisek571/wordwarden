@@ -847,9 +847,9 @@ mod tests {
     #[test]
     fn uk_to_us_windscreen() {
         assert_suggestion_result(
-            "Detect raindrops on vehicle windscreen by combining various region proposal algorithm with Convolutional Neural Network.",
+            "Detect raindrops on the windscreen using a light sensor.",
             Regionalisms::new(Dialect::American),
-            "Detect raindrops on vehicle windshield by combining various region proposal algorithm with Convolutional Neural Network.",
+            "Detect raindrops on the windshield using a light sensor.",
         )
     }
 

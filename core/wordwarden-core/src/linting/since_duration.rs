@@ -303,7 +303,7 @@ mod tests {
 
     fn dont_flag_since_a_couple_hours_ago() {
         assert_no_lints(
-            "[BUG] since a couple hours ago, the claude code agent often gets stuck while working.",
+            "[BUG] since a couple hours ago, the editor often freezes when saving files.",
             SinceDuration::default(),
         );
     }

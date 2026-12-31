@@ -84,9 +84,9 @@ mod tests {
     #[test]
     fn fix_done_past_participle() {
         assert_suggestion_result(
-            "I've noticed that the ML stuff is not longer done on the more recent photos.",
+            "I've noticed that the cropping is not longer done on the more recent photos.",
             NoLonger::default(),
-            "I've noticed that the ML stuff is no longer done on the more recent photos.",
+            "I've noticed that the cropping is no longer done on the more recent photos.",
         );
     }
 

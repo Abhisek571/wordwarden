@@ -190,9 +190,9 @@ mod tests {
     #[test]
     fn fix_damages_on_mangoes() {
         assert_suggestion_result(
-            "This is a web application that detects damages on mangoes using a TensorFlow model with Django as the frontend framework",
+            "This camera detects damages on mangoes as they move along the belt.",
             Damages::default(),
-            "This is a web application that detects damage on mangoes using a TensorFlow model with Django as the frontend framework",
+            "This camera detects damage on mangoes as they move along the belt.",
         );
     }
 

@@ -233,15 +233,13 @@ mod tests {
     #[test]
     fn fixes_t_information() {
         assert_good_and_bad_suggestions(
-            "The AI Touristic Information Tool for Liquid Galaxy is a Flutter-based Android tablet application that simplifies and enhances travel planning.",
+            "The City Touristic Information Tool lists local bus routes.",
             Touristic::default(),
             &[
-                "The AI Tourist Information Tool for Liquid Galaxy is a Flutter-based Android tablet application that simplifies and enhances travel planning.",
-                "The AI Tourism Information Tool for Liquid Galaxy is a Flutter-based Android tablet application that simplifies and enhances travel planning.",
+                "The City Tourist Information Tool lists local bus routes.",
+                "The City Tourism Information Tool lists local bus routes.",
             ],
-            &[
-                "The AI Touristy Information Tool for Liquid Galaxy is a Flutter-based Android tablet application that simplifies and enhances travel planning.",
-            ],
+            &["The City Touristy Information Tool lists local bus routes."],
         );
     }
 

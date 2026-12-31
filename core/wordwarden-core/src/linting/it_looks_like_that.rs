@@ -218,9 +218,9 @@ mod tests {
         #[test]
         fn fix_that_verb_ing_using() {
             assert_suggestion_result(
-                "it looks like that using TensorFlow in conjunction with packages that use pybind11_abseil will fail",
+                "it looks like that using this package with an older driver will cause errors.",
                 ItLooksLikeThat::default(),
-                "it looks like using TensorFlow in conjunction with packages that use pybind11_abseil will fail",
+                "it looks like using this package with an older driver will cause errors.",
             );
         }
 

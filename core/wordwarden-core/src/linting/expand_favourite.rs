@@ -123,9 +123,9 @@ mod tests {
     #[test]
     fn fix_favs_title_au() {
         assert_suggestion_result(
-            "Lost all my Favs again on reinstalling mac - got angry - then used claude.ai to help make a tool",
+            "Lost all my Favs again after reinstalling the browser.",
             ExpandFavourite::new(Dialect::Australian),
-            "Lost all my Favourites again on reinstalling mac - got angry - then used claude.ai to help make a tool",
+            "Lost all my Favourites again after reinstalling the browser.",
         );
     }
 

@@ -140,9 +140,9 @@ mod tests {
     #[test]
     fn has_helped_built() {
         assert_suggestion_result(
-            "Dify is an LLM application development platform that has helped built over 100,000 applications.",
+            "Our local charity has helped built over 100 homes.",
             HelpedPast::new(FstDictionary::curated()),
-            "Dify is an LLM application development platform that has helped build over 100,000 applications.",
+            "Our local charity has helped build over 100 homes.",
         );
     }
 

@@ -85,9 +85,9 @@ mod tests {
     #[test]
     fn take_a_look_to_a_new() {
         assert_suggestion_result(
-            "Hello, I am Drago and in this video we're going to take a look to a new AI CLI and VS Code extension tool",
+            "In this video we will take a look to a new command-line tool.",
             TakeALookTo::default(),
-            "Hello, I am Drago and in this video we're going to take a look at a new AI CLI and VS Code extension tool",
+            "In this video we will take a look at a new command-line tool.",
         );
     }
 

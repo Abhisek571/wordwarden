@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn dont_flag_for_the_nth_time() {
         assert_no_lints(
-            "I was accused for the first time of my writing looking AI-generated.",
+            "I was accused for the first time of copying my homework.",
             AccuseOf::default(),
         )
     }

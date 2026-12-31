@@ -132,9 +132,9 @@ mod tests {
     #[test]
     fn fix_first_introduced() {
         assert_suggestion_result(
-            "The Transformer architecture is a neural network architecture that was first introduced in 2016.",
+            "The current design uses a hinge that was first introduced in 2016.",
             RedundantFirsts::default(),
-            "The Transformer architecture is a neural network architecture that was introduced in 2016.",
+            "The current design uses a hinge that was introduced in 2016.",
         );
     }
 

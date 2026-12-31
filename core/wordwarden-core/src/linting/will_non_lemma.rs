@@ -218,7 +218,7 @@ mod tests {
     fn ignore_will_tools() {
         // "free will" + (3rd person singular present == plural noun)
         assert_lint_count(
-            "Give your AI free will tools.",
+            "Give your players free will tools.",
             WillNonLemma::new(FstDictionary::curated()),
             0,
         );

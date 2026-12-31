@@ -115,9 +115,9 @@ mod tests {
     #[test]
     fn fix_i_thing() {
         assert_suggestion_result(
-            "bcz i thing hugging face embeddings and models are very complex",
+            "because i thing the instructions are unclear",
             test_linter(),
-            "bcz i think hugging face embeddings and models are very complex",
+            "because i think the instructions are unclear",
         );
     }
 

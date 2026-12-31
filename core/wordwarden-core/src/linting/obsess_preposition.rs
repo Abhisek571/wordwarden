@@ -116,9 +116,9 @@ mod tests {
     #[test]
     fn fix_obsessing_on() {
         assert_suggestion_result(
-            "Obsessing on finding new solutions to old problems with AI.",
+            "Obsessing on finding a cheaper flight.",
             ObsessPreposition::default(),
-            "Obsessing over finding new solutions to old problems with AI.",
+            "Obsessing over finding a cheaper flight.",
         );
     }
 

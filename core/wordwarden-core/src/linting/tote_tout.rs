@@ -136,9 +136,9 @@ mod tests {
     #[test]
     fn fix_often_toted() {
         assert_suggestion_result(
-            "The NN being often toted as a black box (even some say model free) model or function of its input vector.",
+            "The car is often toted as the safest in its class.",
             ToteTout::default(),
-            "The NN being often touted as a black box (even some say model free) model or function of its input vector.",
+            "The car is often touted as the safest in its class.",
         )
     }
 

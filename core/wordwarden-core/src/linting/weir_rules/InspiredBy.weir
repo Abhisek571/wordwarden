@@ -7,4 +7,4 @@ let becomes "inspired by"
 # let strategy
 
 test "The name \"Forge\" is inspired from \"Minecraft Forge\"." "The name \"Forge\" is inspired by \"Minecraft Forge\"."
-test "Next Position Cursor Prediction (Inspired from Cursor Obvioslly...)" "Next Position Cursor Prediction (Inspired by Cursor Obvioslly...)"
+test "A painting inspired from the coast." "A painting inspired by the coast."

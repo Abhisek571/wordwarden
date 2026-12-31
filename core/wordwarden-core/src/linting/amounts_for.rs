@@ -188,11 +188,11 @@ mod tests {
     }
 
     #[test]
-    fn will_amount_for_to_amount_to_relationships() {
+    fn will_amount_for_to_amount_to_sales() {
         assert_suggestion_result(
-            "Consider this statistic from Gartner, that artificial intelligence will amount for 85% of customer relationships by 2020.",
+            "By next year, repeat orders will amount for 85% of sales.",
             AmountsFor::default(),
-            "Consider this statistic from Gartner, that artificial intelligence will amount to 85% of customer relationships by 2020.",
+            "By next year, repeat orders will amount to 85% of sales.",
         );
     }
 

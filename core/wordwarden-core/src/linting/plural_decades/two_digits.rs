@@ -361,7 +361,7 @@ mod lints {
     #[ignore = "wip"]
     fn dont_flag_team_20s_application() {
         assert_no_lints(
-            "Team 20's application for the 2020 Teens In AI Global COVID Hackathon.",
+            "Team 20's application for the 2020 Global Robotics Challenge.",
             test_linter(),
         );
     }

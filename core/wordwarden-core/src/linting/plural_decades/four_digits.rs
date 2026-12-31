@@ -774,10 +774,10 @@ mod lints {
     // 2020s (10 examples)
 
     #[test]
-    #[ignore = "Ambiguous. Looks like awkward wording for `the IEEE CEC's 2020 Strategy Card Game AI Competition"]
+    #[ignore = "Ambiguous possessive before a competition title"]
     fn ignore_ambiguous_2020s() {
         assert_no_lints(
-            "This is a bot for Legends of Code and Magic submitted to the IEEE CEC 2020's Strategy Card Game AI Competition.",
+            "This is my entry for the local club 2020's Strategy Card Game Competition.",
             test_linter(),
         );
     }

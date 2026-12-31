@@ -236,9 +236,9 @@ mod tests {
     #[test]
     fn fix_programming_on_ruby() {
         assert_suggestion_result(
-            "Deep Learning Programming on Ruby by Kenta Murata & Yusaku Hatanaka",
+            "Network Programming on Ruby for Beginners",
             CodeInWriteIn::default(),
-            "Deep Learning Programming in Ruby by Kenta Murata & Yusaku Hatanaka",
+            "Network Programming in Ruby for Beginners",
         );
     }
 

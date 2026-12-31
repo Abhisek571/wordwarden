@@ -74,9 +74,9 @@ mod tests {
     #[test]
     fn parenthesized() {
         assert_suggestion_result(
-            "prompted html code gets (most of the times) read by copilot but is not displayed.",
+            "The code gets (most of the times) read by the browser but is not displayed.",
             MostOfTheTimes::default(),
-            "prompted html code gets (most of the time) read by copilot but is not displayed.",
+            "The code gets (most of the time) read by the browser but is not displayed.",
         );
     }
 

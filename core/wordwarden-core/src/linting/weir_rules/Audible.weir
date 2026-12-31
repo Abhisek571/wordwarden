@@ -5,5 +5,5 @@ let description "Corrects `hearable` to `audible`."
 let kind "WordChoice"
 let becomes "audible"
 
-test "Alexa devices speak works, but announcements is not hearable" "Alexa devices speak works, but announcements is not audible"
+test "The music plays, but the announcements are not hearable." "The music plays, but the announcements are not audible."
 test "The digital sound may be disturbing, so we can try to use waves outside of hearable range." "The digital sound may be disturbing, so we can try to use waves outside of audible range."

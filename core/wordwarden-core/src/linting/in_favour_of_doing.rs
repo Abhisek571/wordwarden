@@ -107,9 +107,9 @@ mod tests {
     #[test]
     fn fix_favour_using() {
         assert_suggestion_result(
-            "This is also the reason I am personally not in favour using AI for this task because of the latter.",
+            "This is why I am not in favour using paper tickets.",
             InFavourOfDoing::default(),
-            "This is also the reason I am personally not in favour of using AI for this task because of the latter.",
+            "This is why I am not in favour of using paper tickets.",
         );
     }
 }

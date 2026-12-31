@@ -131,9 +131,9 @@ pub mod tests {
     #[test]
     fn went_on() {
         assert_suggestion_result(
-            "I used to skip clubman and make as many vills as i can and then went on war with ai",
+            "I raised an army and then went on war with my neighbours.",
             GoToWar::default(),
-            "I used to skip clubman and make as many vills as i can and then went to war with ai",
+            "I raised an army and then went to war with my neighbours.",
         );
     }
 }

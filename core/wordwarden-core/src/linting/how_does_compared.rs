@@ -72,9 +72,9 @@ mod tests {
     #[test]
     fn fix_does_it_compared() {
         assert_suggestion_result(
-            "Oo how does it compared to matrix chatGPT bot",
+            "So how does it compared to the old version?",
             HowDoesCompared::default(),
-            "Oo how does it compare to matrix chatGPT bot",
+            "So how does it compare to the old version?",
         );
     }
 
@@ -108,9 +108,9 @@ mod tests {
     #[test]
     fn fix_does_this_compared() {
         assert_suggestion_result(
-            "How does this compared to other softwares like 3d-agent , threedle or SAM 3d from meta?",
+            "How does this compared to other drawing programs?",
             HowDoesCompared::default(),
-            "How does this compare to other softwares like 3d-agent , threedle or SAM 3d from meta?",
+            "How does this compare to other drawing programs?",
         );
     }
 

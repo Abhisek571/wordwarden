@@ -417,9 +417,9 @@ fn corrects_constituted_as() {
 #[test]
 fn corrects_constitutes_as() {
     assert_suggestion_result(
-        "Hello! I was just wondering what constitutes as a prompt in GitHub CoPilot that consumes premium request tokens.",
+        "Hello! I was just wondering what constitutes as a valid request for a refund.",
         test_linter(),
-        "Hello! I was just wondering what constitutes a prompt in GitHub CoPilot that consumes premium request tokens.",
+        "Hello! I was just wondering what constitutes a valid request for a refund.",
     );
 }
 
@@ -2337,9 +2337,9 @@ fn taken() {
 #[test]
 fn takes() {
     assert_suggestion_result(
-        "AI takes control over players hand",
+        "The player takes control over the other team.",
         test_linter(),
-        "AI takes control of players hand",
+        "The player takes control of the other team.",
     );
 }
 
@@ -2443,9 +2443,9 @@ fn fix_wrecks_havoc() {
 #[test]
 fn corrects_verse_against() {
     assert_suggestion_result(
-        "A game of Morra, with 3 different AI you can verse against.",
+        "A game of Morra with three different opponents you can verse against.",
         test_linter(),
-        "A game of Morra, with 3 different AI you can play against.",
+        "A game of Morra with three different opponents you can play against.",
     );
 }
 

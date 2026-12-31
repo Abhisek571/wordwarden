@@ -409,11 +409,11 @@ mod tests {
     #[test]
     fn correct_llm_models() {
         assert_good_and_bad_suggestions(
-            "Ollama is an open-source tool for running LLM models locally.",
+            "This tool runs LLM models locally.",
             RedundantAcronyms::default(),
             &[
-                "Ollama is an open-source tool for running LLMs locally.",
-                "Ollama is an open-source tool for running large language models locally.",
+                "This tool runs LLMs locally.",
+                "This tool runs large language models locally.",
             ],
             &[],
         );

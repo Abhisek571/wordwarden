@@ -248,9 +248,9 @@ mod tests {
     #[test]
     fn fix_virtuous() {
         assert_suggestion_result(
-            "FlashInfer-Bench is a benchmark suite and production workflow designed to build a virtuous cycle of self-improving AI systems.",
+            "Regular practice can start a virtuous cycle of steady improvement.",
             ViciousCircle::default(),
-            "FlashInfer-Bench is a benchmark suite and production workflow designed to build a virtuous circle of self-improving AI systems.",
+            "Regular practice can start a virtuous circle of steady improvement.",
         );
     }
 

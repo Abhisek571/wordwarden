@@ -560,7 +560,7 @@ mod tests {
     #[test]
     fn dont_flag_backup_location() {
         assert_no_lints(
-            "Backup location: `%APPDATA%\\Cursor\\User\\globalStorage\\backups`",
+            "Backup location: `%APPDATA%\\Editor\\User\\globalStorage\\backups`",
             test_linter(),
         );
     }

@@ -198,11 +198,11 @@ mod tests {
     #[test]
     fn runs_into_problem() {
         assert_good_and_bad_suggestions(
-            "Serving FaceNet with Tensorflow Serving runs into problem with PyFunc",
+            "The server runs into problem with the new driver.",
             RunIntoProblemsOrTrouble::default(),
             &[
-                "Serving FaceNet with Tensorflow Serving runs into problems with PyFunc",
-                "Serving FaceNet with Tensorflow Serving runs into a problem with PyFunc",
+                "The server runs into problems with the new driver.",
+                "The server runs into a problem with the new driver.",
             ],
             &[],
         );

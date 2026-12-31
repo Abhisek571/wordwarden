@@ -247,9 +247,9 @@ mod tests {
     #[test]
     fn corrects_afaict() {
         assert_suggestion_result(
-            "AFAICT the other drivers of recent progress in LLMs have been: ploughing in lots and lots of specialised training data",
+            "AFAICT the last train leaves at midnight.",
             lint_group(),
-            "As far as i can tell the other drivers of recent progress in LLMs have been: ploughing in lots and lots of specialised training data",
+            "As far as i can tell the last train leaves at midnight.",
         );
     }
 

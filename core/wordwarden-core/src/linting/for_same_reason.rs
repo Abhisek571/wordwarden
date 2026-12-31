@@ -157,9 +157,9 @@ mod tests {
     #[test]
     fn for_the_same_reason_2() {
         assert_suggestion_result(
-            "For same reason AI controled surgery isn't going to replace surgical school experience",
+            "For same reason a textbook can't replace practice in the operating room.",
             ForSameReason::default(),
-            "For the same reason AI controled surgery isn't going to replace surgical school experience",
+            "For the same reason a textbook can't replace practice in the operating room.",
         );
     }
 

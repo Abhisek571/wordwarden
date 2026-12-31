@@ -119,9 +119,9 @@ mod tests {
     #[test]
     fn flag_and_the_alike() {
         assert_suggestion_result(
-            "Suggestions, comments and the alike are welcome on http://waa.ai/4xtC",
+            "Suggestions, comments and the alike are welcome on https://example.org/4xtC",
             AndTheLike::default(),
-            "Suggestions, comments and the like are welcome on http://waa.ai/4xtC",
+            "Suggestions, comments and the like are welcome on https://example.org/4xtC",
         );
     }
 

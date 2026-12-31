@@ -139,9 +139,9 @@ mod tests {
     #[test]
     fn let_any_one_to() {
         assert_suggestion_result(
-            "set up a mcp server to let any one to query how to use the api in the repo",
+            "set up a web server to let any one to browse the catalogue",
             LetToDo::default(),
-            "set up a mcp server to let any one query how to use the api in the repo",
+            "set up a web server to let any one browse the catalogue",
         );
     }
 

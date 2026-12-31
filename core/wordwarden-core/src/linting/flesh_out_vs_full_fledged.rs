@@ -194,9 +194,9 @@ mod tests {
     #[test]
     fn full_fledge_hyphen() {
         assert_suggestion_result(
-            "Or do we want to become a full-fledge out-of-core ml library?",
+            "Or do we want to become a full-fledge out-of-core database library?",
             FleshOutVsFullFledged::default(),
-            "Or do we want to become a full-fledged out-of-core ml library?",
+            "Or do we want to become a full-fledged out-of-core database library?",
         );
     }
 
@@ -223,9 +223,9 @@ mod tests {
     #[test]
     fn full_fleshed_implementation_hyphen() {
         assert_suggestion_result(
-            "almost provides a full-fleshed implementation allowing to read binary files into a tensor in a torchscript-compatible way.",
+            "almost provides a full-fleshed implementation of the file format.",
             FleshOutVsFullFledged::default(),
-            "almost provides a full-fledged implementation allowing to read binary files into a tensor in a torchscript-compatible way.",
+            "almost provides a full-fledged implementation of the file format.",
         );
     }
 

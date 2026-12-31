@@ -6,4 +6,4 @@ let kind "Usage"
 let becomes "slippery slope"
 
 test "Using the same trio loop with different tests is a very slippy slope" "Using the same trio loop with different tests is a very slippery slope"
-test "Without the ability to verify it, except with even more AI maybe, you're starting on a slippy slope to slop." "Without the ability to verify it, except with even more AI maybe, you're starting on a slippery slope to slop."
+test "You're on a slippy slope here." "You're on a slippery slope here."

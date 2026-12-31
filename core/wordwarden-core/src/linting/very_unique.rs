@@ -72,11 +72,9 @@ mod tests {
     #[test]
     fn fix_very_unique() {
         assert_good_and_bad_suggestions(
-            "I'm not sure whether Llama Stack or ollama are generating the chat completion ids, but they are not very unique.",
+            "The shop sells handmade clocks, but they are not very unique.",
             VeryUnique::default(),
-            &[
-                "I'm not sure whether Llama Stack or ollama are generating the chat completion ids, but they are not unique.",
-            ],
+            &["The shop sells handmade clocks, but they are not unique."],
             &[],
         );
     }

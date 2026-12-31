@@ -1141,9 +1141,9 @@ fn fix_now_a_days_apostrophe() {
 #[test]
 fn fix_now_a_days_hyphen() {
     assert_suggestion_result(
-        "Recommendation engines are now a one of the most common Machine Learning project that can be seen now-a-days.",
+        "Bike lanes are a common sight now-a-days.",
         test_linter(),
-        "Recommendation engines are now a one of the most common Machine Learning project that can be seen nowadays.",
+        "Bike lanes are a common sight nowadays.",
     );
 }
 
@@ -2003,9 +2003,9 @@ fn fix_got_worst() {
 #[test]
 fn fix_gotten_worst() {
     assert_suggestion_result(
-        "Has Claude gotten worst?",
+        "Has the weather gotten worst?",
         test_linter(),
-        "Has Claude gotten worse?",
+        "Has the weather gotten worse?",
     );
 }
 
@@ -2165,9 +2165,9 @@ fn detect_makes_it_worst_atomic() {
 #[test]
 fn detect_making_it_worst_atomic() {
     assert_suggestion_result(
-        "PLease ai realled need help with this I think I'm making it worst.",
+        "Please help me with this. I think I'm making it worst.",
         test_linter(),
-        "PLease ai realled need help with this I think I'm making it worse.",
+        "Please help me with this. I think I'm making it worse.",
     );
 }
 

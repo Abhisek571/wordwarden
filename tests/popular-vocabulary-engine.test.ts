@@ -97,14 +97,13 @@ describe('popular vocabulary in the actual core runtime', () => {
     it(`recognizes brands and retains nearby typo detection in ${dialect} English`, async () => {
       const engine = await createRuntimeEngine(dialect);
       try {
-        const issues = await engine.lint("openai and SPACEX shipped. OpenAI's and SpaceX’s launches worked. OpenAl and SpaceXX fail. Wrogn stays wrong.");
-        expect(spellingIssuesFor(issues, 'openai')).toEqual([]);
+        const names = 'github and SPACEX shipped. ';
+        const possessives = "GitHub's and SpaceX’s launches worked. ";
+        const issues = await engine.lint(`${names}${possessives}GitHup and SpaceXX fail. Wrogn stays wrong.`);
+        expect(spellingIssuesFor(issues, 'github')).toEqual([]);
         expect(spellingIssuesFor(issues, 'SPACEX')).toEqual([]);
-        const straightPossessiveStart = "openai and SPACEX shipped. ".length;
-        const curlyPossessiveStart = straightPossessiveStart + "OpenAI's and ".length;
-        expect(spellingIssuesOverlapping(issues, straightPossessiveStart, straightPossessiveStart + "OpenAI's".length)).toEqual([]);
-        expect(spellingIssuesOverlapping(issues, curlyPossessiveStart, curlyPossessiveStart + 'SpaceX’s'.length)).toEqual([]);
-        expect(spellingIssuesFor(issues, 'OpenAl')[0]?.replacements).toContain('OpenAI');
+        expect(spellingIssuesOverlapping(issues, names.length, names.length + possessives.length)).toEqual([]);
+        expect(spellingIssuesFor(issues, 'GitHup')[0]?.replacements).toContain('GitHub');
         expect(spellingIssuesFor(issues, 'SpaceXX')[0]?.replacements).toContain('SpaceX');
         expect(spellingIssuesFor(issues, 'Wrogn')).toHaveLength(1);
       } finally {

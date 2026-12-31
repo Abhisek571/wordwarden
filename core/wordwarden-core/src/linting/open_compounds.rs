@@ -302,9 +302,9 @@ mod tests {
     #[test]
     fn correct_atall() {
         assert_suggestion_result(
-            "claude code with vs code extension not working atall",
+            "browser extension not working atall",
             test_linter(),
-            "claude code with vs code extension not working at all",
+            "browser extension not working at all",
         );
     }
 

@@ -153,11 +153,11 @@ mod tests {
     }
 
     #[test]
-    fn fix_passionate_of_embodied_ai() {
+    fn fix_passionate_of_chess() {
         assert_suggestion_result(
-            "Passionate of Embodied AI from Poland.",
+            "Passionate of chess since childhood.",
             PassionateAbout::default(),
-            "Passionate about Embodied AI from Poland.",
+            "Passionate about chess since childhood.",
         );
     }
 
@@ -171,11 +171,11 @@ mod tests {
     }
 
     #[test]
-    fn fix_passionate_of_tech_ai_math_finance() {
+    fn fix_passionate_of_list() {
         assert_suggestion_result(
-            "Computer scientist, passionate of tech, AI, math finance.",
+            "Computer scientist, passionate of music, maths and finance.",
             PassionateAbout::default(),
-            "Computer scientist, passionate about tech, AI, math finance.",
+            "Computer scientist, passionate about music, maths and finance.",
         );
     }
 

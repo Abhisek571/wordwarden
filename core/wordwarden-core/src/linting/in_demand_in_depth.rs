@@ -20,7 +20,6 @@ impl Default for InDemandInDepth {
                     // Not to flag:
                     // ✘ explore these [concepts] in depth                 - plural noun
                     // ✘ [Defense] in Depth                                - abstract/mass noun
-                    // ✘ and [MCP] in depth                                - mass noun
                     &[
                         TokenKind::is_verb_lemma,
                         TokenKind::is_preposition,

@@ -403,9 +403,9 @@ mod tests {
     }
 
     #[test]
-    fn no_lint_llm_as_judge_to_automatically_score() {
+    fn no_lint_to_automatically_score() {
         assert_no_lints(
-            "We used an LLM-as-judge to automatically score agent trajectories.",
+            "We used a camera-based timer to automatically score each lap.",
             test_linter(),
         );
     }

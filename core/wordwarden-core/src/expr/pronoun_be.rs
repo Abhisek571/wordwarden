@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn ok_i_m() {
         assert_count(
-            "I'm using Beads in every new project and adding it to every old project I visit with an agent.",
+            "I'm keeping notes on every new project and adding them to the older ones as I go.",
             1,
         );
     }
@@ -81,18 +81,12 @@ mod tests {
 
     #[test]
     fn ok_you_are() {
-        assert_count(
-            "You are Dolphin, an uncensored and unbiased AI assistant.",
-            1,
-        );
+        assert_count("You are the only passenger with a window seat.", 1);
     }
 
     #[test]
     fn ok_you_re() {
-        assert_count(
-            "You're trying to use a SD1 LoRA model with a SDXL Stable Diffusion model.",
-            1,
-        );
+        assert_count("You're trying to use a phone charger with a laptop.", 1);
     }
 
     #[test]

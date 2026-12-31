@@ -120,9 +120,9 @@ mod tests {
     #[test]
     fn fix_implemented_into() {
         assert_suggestion_result(
-            "Demo of MCTS AI implemented into a platformer with a level editor.",
+            "Demo of a new scoring system implemented into a platformer with a level editor.",
             ImplementIn::default(),
-            "Demo of MCTS AI implemented in a platformer with a level editor.",
+            "Demo of a new scoring system implemented in a platformer with a level editor.",
         );
     }
 
