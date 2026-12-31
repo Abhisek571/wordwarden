@@ -47,7 +47,6 @@ async function clickShadowNode(
   );
 }
 
-// The status listener is installed only after the content script has loaded its settings.
 async function activeEditor(): Promise<PageStatus['editor'] | undefined> {
   const worker = context?.serviceWorkers()[0];
   if (!worker) throw new Error('Extension service worker is unavailable.');

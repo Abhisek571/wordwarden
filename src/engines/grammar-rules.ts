@@ -260,7 +260,6 @@ function sentenceContext(text: string, offset: number): string {
   return text.slice(start, offset);
 }
 
-// To test a boundary we only need the last non-space character, even in a document without full stops.
 function atSentenceStart(text: string, offset: number): boolean {
   let start = offset;
   while (start > 0 && /\s/u.test(text.charAt(start - 1))) start -= 1;
@@ -274,7 +273,6 @@ function previousWord(text: string, offset: number): string | undefined {
   return previous.exec(text)?.[1]?.toLowerCase().replace('’', "'");
 }
 
-// In "Do it now" and "Have it ready", "it" is the object of a command.
 function startsWithCommand(first: string, second: string): boolean {
   if (first === 'do') return second === 'it' || second === 'this' || second === 'that';
   return first === 'have' && second === 'it';
@@ -311,7 +309,6 @@ const OPENING_VERBS = new Set([
 ]);
 const MAX_CLAUSE_WORDS = 12;
 const MAX_OPENING_SUBJECT_WORDS = 3;
-// In "I know the train is late" the second subject belongs to the verb.
 const EMBEDDED_CLAUSE_VERBS = new Set([
   'agree', 'agrees', 'agreed', 'believed', 'discovered', 'felt', 'found', 'know', 'knows',
   'learned', 'noticed', 'realised', 'realized', 'said', 'saw', 'say', 'says', 'see', 'sees', 'showed',
@@ -326,8 +323,6 @@ function isPastVerb(word: string): boolean {
   return PAST_VERBS.has(word) || /^[a-z]{3,}ed$/u.test(word);
 }
 
-// Only read a short, uninterrupted run of words. A comma already present marks the
-// end even when the opening contains another clause ("When I heard he was ill, …").
 function mainClauseStart(text: string, offset: number): number | undefined {
   const next = /[ \t]+([\p{L}]+(?:['’][\p{L}]+)*)/uy;
   next.lastIndex = offset;
@@ -351,25 +346,19 @@ function mainClauseStart(text: string, offset: number): number | undefined {
   return boundary === undefined ? undefined : starts[boundary];
 }
 
-// Prefer two past-tense events. In other tenses require a clear end to the
-// condition, since "work you can do" may still be part of the opening clause.
 function startsStatement(words: readonly string[], verb: number, subject: number, predicate: number): boolean {
   const action = words[predicate] ?? '';
   if (!isPastVerb(words[verb] ?? '') || !isPastVerb(action)) {
     return COMPLETE_CONDITIONS.has(words[subject - 1] ?? '') && FINITE_AUXILIARIES.has(action);
   }
-  // After a noun, "the tickets you sent" could be a relative clause. Look
-  // for a verb that stands alone or a separate object in the second clause.
+  // In "the tickets you sent", the pronoun starts a relative clause.
   if (subject < verb + 3 || INTRANSITIVE_VERBS.has(action)) return true;
   if (!words.slice(verb + 1, subject - 1).some((word) => MODIFIER_DETERMINERS.has(word))) return true;
   const next = words[predicate + 1] ?? '';
-  // An article after a pronoun and verb may introduce a time phrase instead
-  // of an object ("the room we booked a week ago").
+  // An article can introduce a time phrase, as in "the room we booked a week ago".
   return PRONOUN_OBJECTS.has(next) || (!CLAUSE_SUBJECTS.has(words[subject] ?? '') && MODIFIER_DETERMINERS.has(next));
 }
 
-// Require a verb on both sides. A determiner alone may just introduce the
-// object in "After we reviewed the report".
 function clauseBoundary(words: readonly string[]): number | undefined {
   const first = MODIFIER_DETERMINERS.has(words[0] ?? '') ? 2 : 1;
   const verb = words.findIndex((word, index) => index >= first && (
@@ -383,7 +372,6 @@ function clauseBoundary(words: readonly string[]): number | undefined {
     const previous = words[index - 1] ?? '';
     if (CLAUSE_OPENERS.has(word) || RELATIVE_OBJECTS.has(word) || word === 'or') return undefined;
     if (PREPOSITIONS.has(previous) || (FINITE_AUXILIARIES.has(previous) && word === 'do')) continue;
-    // "If you need it do you …" has an object before the inverted question.
     if ((word === 'it' || word === 'you') && QUESTION_AUXILIARIES.has(following) &&
       CLAUSE_SUBJECTS.has(words[index + 2] ?? '') && index + 3 < words.length) return index + 1;
     if (CLAUSE_SUBJECTS.has(word) && startsStatement(words, verb, index, index + 1)) return index;
@@ -434,8 +422,7 @@ function isPastNarrative(context: string): boolean {
   );
 }
 
-// The first noun governs the verb in "the keys to the cabinet". Starting at a sentence
-// boundary avoids treating an object, a coordinated subject or a subjunctive as the subject.
+// Matching only at sentence boundaries avoids mistaking an object for the subject.
 function checkAgreementAcrossPhrase(text: string, issues: GrammarIssues): void {
   for (const match of text.matchAll(
     /(?:^|[.!?;][ \t]+)(?:(each|one)[ \t]+of|(?:the|my|our|your|their|his|her)[ \t]+([a-z]+)[ \t]+(?:of|to|in|on|at|from|for|with))[ \t]+(?:(?:the|a|an|these|those|my|our|your|their|his|her)[ \t]+)?[a-z]+[ \t]+([a-z]+)\b/gimu,
@@ -463,8 +450,7 @@ function checkAgreementAcrossPhrase(text: string, issues: GrammarIssues): void {
 }
 
 function checkMissingTo(text: string, issues: GrammarIssues): void {
-  // "Help", "work" and "sleep" may be nouns after "need" or "want". "Need go no further"
-  // uses modal "need", so it too has no missing word.
+  // "I want work" and "I need go no further" can both be correct.
   for (const match of text.matchAll(
     /\b(?:i|you|he|she|we|they)[ \t]+(wants?|wanted|needs?|needed|decided|would[ \t]+like)[ \t]+(become|know|understand|see|learn|hear|improve|attend|send|go|leave)\b(?![-'’]|[ \t]+(?:no|not|neither)\b)/giu,
   )) {
@@ -487,8 +473,7 @@ function checkMissingTo(text: string, issues: GrammarIssues): void {
 
 const DIRECT_AUXILIARIES = new Set(['am', 'are', 'did', 'do', 'does', 'has', 'have', 'is', 'was']);
 
-// Require inversion and a personal pronoun. "What a day" and "I know where you are" are
-// statements. Polite requests ("Could you please …") can conventionally end in a full stop.
+// Polite requests can end in a full stop.
 function checkQuestionMarks(text: string, issues: GrammarIssues): void {
   for (const match of text.matchAll(
     /(?:^|[.!?][ \t]+)([a-z]+)[ \t]+([a-z]+)[ \t]+([a-z]+)\b[^.!?:\r\n]*(?=\.(?:[ \t]+|$))/gimu,
@@ -620,7 +605,6 @@ function collectGrammarIssues(
     let start = end;
     while (start > 0 && !/\s/u.test(trimmed.charAt(start - 1))) start -= 1;
     const original = text.slice(start, end);
-    // "The new design" is likely complete even if "designed" is more common.
     const nounPosition = /\b(?:the|an?|my|our|your|their|his|her|its)[ \t]+(?:[\p{L}]+[ \t]+)?$/iu.test(
       lastLine.slice(0, -original.length),
     );
@@ -829,7 +813,6 @@ function collectGrammarIssues(
     if (/^\p{Lu}/u.test(match[1] ?? '')) continue;
     const replacement = THIRD_PERSON_VERBS.get(verb.toLocaleLowerCase('en'));
     if (replacement === undefined) continue;
-    // "Each of the students has" is singular, but "both of the students have" is plural.
     const start = match.index ?? 0;
     const before = previousWord(text, start);
     if (before !== undefined && PREPOSITIONS.has(before)) {

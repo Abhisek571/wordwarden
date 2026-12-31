@@ -1,6 +1,5 @@
 import type { WritingIssue } from './types';
 
-/** Index of the first issue starting beyond the given offset, in document order. */
 function firstStartingAfter(sorted: readonly WritingIssue[], offset: number): number {
   let low = 0;
   let high = sorted.length;
@@ -71,7 +70,6 @@ export function resolveOverlappingIssues(issues: readonly WritingIssue[]): reado
   });
   const kept: WritingIssue[] = [];
   for (const issue of sorted) {
-    // Style suggestions come last and can overlap any fix.
     if (issue.category === 'style') {
       kept.push(issue);
       continue;

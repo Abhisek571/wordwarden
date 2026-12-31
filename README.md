@@ -23,27 +23,15 @@ Accuracy and performance charts are on the [website](https://abhisek571.github.i
 
 ## Settings
 
-Open **Settings** from the toolbar popup. Search for a setting and press Enter to go to the first match.
-Changes save automatically.
-
-**To hide the number or green tick in text boxes**, go to **Appearance & keyboard** and turn off
-**Badge in the text box**. The badge is on by default. Underlines and suggestions work either way.
-
-Choose **Ignore once** to hide a suggestion until you edit the field or switch to another one.
-**Add to ignore list** saves the choice for future checks. The count updates as soon as you
-ignore a suggestion. To see saved suggestions again, choose **Reset ignored suggestions** in Settings.
+Open **Settings** from the toolbar popup. Changes save automatically.
 
 - **Checking:** dialect, which kinds of mistake to check, extra checks (Oxford comma, long sentences), and the rules
   turned off with **Stop checking this** on a suggestion.
-- **Appearance & keyboard:** open suggestions on hover or click, the shortcut, the badge, underline colours (also for
-  colour blindness) and the fix animation.
+- **Appearance & keyboard:** choose how suggestions open, set the shortcut and adjust underline colours
+  or the fix animation. **Badge in the text box** is on by default. Turn it off to hide the count or tick
+  without losing underlines.
 - **Dictionary & websites:** your own words, and whether to check every website except some or only the ones you list.
-  A trailing dot on a website address makes no difference to these rules.
 - **Backup, support & privacy:** export and import, a diagnostic log, and deleting all stored data.
-
-The popup estimates typing accuracy from the number of flagged mistakes, counting five characters
-as a word. The typing test measures the words you type against a practice paragraph. Only completed
-tests count toward your personal records.
 
 The LibreOffice add-on has its own, smaller settings page.
 
@@ -51,10 +39,8 @@ The LibreOffice add-on has its own, smaller settings page.
 
 - **Extension:** Manifest V3, built with [WXT](https://wxt.dev/) and React. A content script finds text
   boxes, draws the underlines and suggestion card in a closed shadow root, and applies a fix only when the
-  user picks one. Wordwarden skips corrections that cross locked content, such as a mention or an image.
-  If a replacement would exceed a field's character limit, the original text stays in place.
-- **One checker for all tabs.** Tabs share a local engine and your personal dictionary. If text changes
-  in a hidden tab, Wordwarden waits until you return and checks the latest version.
+  user picks one.
+- All tabs share one local checker. It checks changes in hidden tabs when you return.
 - **Core engine:** Wordwarden core, our own grammar and spelling engine, written in Rust and compiled to
   WebAssembly (see [`core`](core/README.md)). Releases up to 1.5.2 were built on
   [Harper](https://github.com/Automattic/harper)'s engine, run through the `harper.js` package. Wordwarden core
@@ -62,12 +48,8 @@ The LibreOffice add-on has its own, smaller settings page.
   extension no longer uses Harper or `harper.js`. It uses about a quarter of Harper's memory, starts in half the
   time, checks new text about three times as fast, and gives Wordwarden's ranker more spelling suggestions to
   choose from.
-- **Spelling suggestions.** Wordwarden checks words with nspell and Hunspell dictionaries. It weighs
-  spelling, sound, word frequency and neighbouring words on the same line. For example, “the speen
-  limit” brings “speed” to the top of the list.
-- **Grammar and punctuation.** Wordwarden reuses core findings for unchanged sections and checks the
-  surrounding text. In “When the meeting ended we reviewed the plan”, it suggests a comma after
-  “ended” and a full stop after “plan”. You can apply either suggestion first.
+- Wordwarden checks spelling with nspell and Hunspell dictionaries. It ranks suggestions by spelling,
+  sound, word frequency and context, and reuses results for unchanged sections.
 - **LibreOffice add-on:** a Python UNO component that runs the same engine with a bundled Node.js.
 
 | Folder | What is in it |

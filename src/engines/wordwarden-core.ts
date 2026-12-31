@@ -235,8 +235,7 @@ function isSentenceCaseOnlyChange(issue: WritingIssue, text: string): boolean {
 const LONG_NAME_LENGTH = 8;
 const SHORT_NAME_LENGTH = 5;
 
-// A distant key substitution in a short name ("Minh" → "Mine") is weak
-// evidence. Keep missing letters, swaps and adjacent key slips in titles.
+// A single distant key substitution is weak evidence of a typo in a short name.
 function isDistantSubstitution(word: string, suggestion: string): boolean {
   if (word.length > SHORT_NAME_LENGTH || word.length !== suggestion.length) return false;
   let index = 0;
@@ -291,7 +290,6 @@ function fillerSpan(ruleId: string, source: string, start: number, end: number):
   return Object.freeze({ start, end: takesComma ? end + 1 : end });
 }
 
-// Only neighbours on the same line contribute to spelling suggestions.
 function wordContext(source: string, start: number, end: number): WordContext {
   const before = /(?<=([\p{L}'’]+)[\t\p{Zs}]+)/uy;
   before.lastIndex = start;

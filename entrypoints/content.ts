@@ -129,7 +129,6 @@ export async function startTypeCheck(context: Readonly<{
     });
 
     let checkWhenVisible = false;
-    // Typing, DOM changes and settings can all schedule a check. A background tab only needs its latest text.
     function deferWhileHidden(): boolean {
       if (document.visibilityState !== 'hidden') return false;
       checkWhenVisible = true;
@@ -302,7 +301,6 @@ export async function startTypeCheck(context: Readonly<{
         !isIgnored(issue) &&
         !(settings.ignoreCapitals && issue.category === 'spelling' && isCapitalsWord(issue.originalText))
       ));
-      // Use the same measurements for visibility and the first draw. Scrolling still measures afresh.
       const ranges = candidates.map((issue) => issue.range);
       const rects = adapter.rangesToRects(ranges);
       const editable = adapter.areEditable(ranges, rects);

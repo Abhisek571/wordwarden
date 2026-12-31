@@ -23,7 +23,6 @@ const RARE_PAIR = 100;
 const COMMON_PAIR = 20;
 const SMOOTHING = 100;
 
-// Only these directions are safe: "I will meat you" needs a verb, but "meet" can also be a noun.
 const VERB_AFTER_MODAL = new Map([['meat', 'meet'], ['sea', 'see']]);
 const MODALS = new Set(['will', 'would', 'can', 'could', 'should', 'must']);
 const OBJECT_STARTS = new Set(['a', 'an', 'the', 'me', 'you', 'him', 'her', 'them', 'us', 'it', 'my', 'our', 'your']);
@@ -41,7 +40,6 @@ function verbAlternative(subject: string | undefined, previous: string, word: st
 }
 
 // The pair "form the" is common in "form the team", hiding "walked form the station".
-// Require a past-tense motion verb and independent support for both sides of "from".
 function followsTravelVerb(pairs: WordPairs, previous: string, next: string): boolean {
   return TRAVEL_VERBS.has(previous) && PLACE_STARTS.has(next) &&
     pairs.pairCount(previous, 'form') === 0 && pairs.pairCount(previous, 'from') > 0 &&
@@ -87,7 +85,6 @@ function preserveCase(source: string, replacement: string): string {
 
 export type ConfusedWord = Readonly<{ start: number; end: number; original: string; replacement: string }>;
 
-// "Meet you next week" takes an object. "Give me you last name" still needs a possessive.
 const WEEKDAYS = new Set(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
 const TIME_UNITS = new Set(['time', 'morning', 'afternoon', 'evening', 'night', 'week', 'weekend', 'month', 'year']);
 const RELATIVE_DAYS = new Set(['today', 'tomorrow', 'tonight', 'yesterday']);
@@ -95,7 +92,6 @@ const RECEIVERS = new Set(['me', 'us', 'him', 'her', 'them']);
 
 /** Check for an object before a time or place phrase, as in “meet you next week”. */
 export function isObjectYou(text: string, end: number, previous: string | undefined): boolean {
-  // At a sentence start or after a recipient, “you Monday schedule” still needs “your”.
   if (!previous || RECEIVERS.has(previous)) return false;
   const following = /^[\t\p{Zs}]+([a-z]+)\b(?:[\t\p{Zs}]+([a-z]+)\b)?/iu.exec(text.slice(end));
   const first = following?.[1]?.toLowerCase();
@@ -113,7 +109,6 @@ export function findConfusedWords(text: string, pairs: WordPairs): readonly Conf
   let subject: string | undefined;
   let previous: string | undefined;
   let token: { start: number; end: number; original: string; word: string } | undefined;
-  // Only the last three words matter when the right neighbour arrives. Punctuation and line breaks reset them.
   for (const { 0: original, index: start } of text.matchAll(/[\p{L}'’]+/gu)) {
     const word = original.toLowerCase().replaceAll('’', "'");
     if (token && !/^[\t\p{Zs}]+$/u.test(text.slice(token.end, start))) {

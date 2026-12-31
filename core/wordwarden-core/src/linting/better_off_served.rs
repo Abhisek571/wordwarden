@@ -39,24 +39,6 @@ impl ExprLinter for BetterOffServed {
         let next_tok = toks.last()?;
         let next_ch = next_tok.get_ch(src);
 
-        /* Flowchart produced by Google Search's AI by analysing the real-world examples I collected:
-
-               Is "served" followed by "by"?
-                         /          \
-                       YES           NO
-                       /              \
-        Fix to: "better served"        Is there a trailing "-ing" verb OR "if"?
-        (Passive Agent Trigger)          /          \
-                                       YES           NO
-                                       /              \
-                      Fix to: "better off"          Is next word "with"/"as"/"over"/"in"?
-                      (Gerund/Cond Trigger)          /          \
-                                                   YES           NO
-                                                   /              \
-                               Fix to: "better served"         Leave alone: "neither"
-                               (Instrumental Trigger)          (Literal / False Positive)
-        */
-
         let which = if next_ch.eq_str("by") {
             KeepServed
         } else if next_tok.kind.is_verb_progressive_form() || next_ch.eq_str("if") {

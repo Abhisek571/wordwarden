@@ -40,9 +40,7 @@ impl ExprLinter for ExprLinterSkeleton {
     // EDIT   and punctuation in the "before" or "after" contexts.
     fn match_to_lint_with_context(
         &self,
-        // NOTE Whitespace also uses a `Token`. What out for LLMs and agents that
-        // NOTE   assume `Token`s are always words. "Hello World" is actually three
-        // NOTE   tokens and "World" is `matched_tokens[2]`, not `[1]` as your LLM might assume.
+        // Whitespace counts as a token, so "World" in "Hello World" is `matched_tokens[2]`.
         matched_tokens: &[Token],
         source: &[char],
         context: Option<(&[Token], &[Token])>,

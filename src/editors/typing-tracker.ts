@@ -3,9 +3,7 @@ import type { WritingIssue } from '#/core/types';
 import { caretOffset } from './editor-adapter';
 
 const TYPING_STATS_FLUSH_MS = 10_000;
-// A mistake counts toward typing accuracy only inside the text typed since the last check, not older text.
 const TYPED_MISTAKE_SLACK = 2;
-// Text still being typed has no full stop yet; that is not a typing mistake.
 const UNFINISHED_TEXT_RULES = new Set(['SentenceEndingPunctuation']);
 
 /** Batches counts for a page. Only the current mistake positions are needed to avoid counting twice. */

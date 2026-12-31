@@ -467,7 +467,6 @@ const CONTEXT_CEILING = 100;
 // Approximate word total in the bundled news vocabulary, after filtering and rounding.
 const PAIR_CORPUS_WORDS = 37_000_000;
 
-// Compare observed pairs with the count expected if the words occurred independently.
 // Adding one to both counts keeps sparse pairs close to neutral.
 function neighbourFit(observed: number, expected: number): number {
   return Math.min(CONTEXT_CEILING, Math.max(CONTEXT_FLOOR, (observed + 1) / (expected + 1)));
@@ -487,8 +486,6 @@ function createContextScorer(pairs: WordPairs, { previous, next }: WordContext):
   };
 }
 
-// A dropped initial loses the first-letter signal even when every other letter is correct.
-// Restore half the credit only when both pairs are common, as in "working rom home".
 const MIN_INITIAL_PAIR_COUNT = 32;
 
 function firstLetterMatch(token: string, word: string, context: WordContext, pairs: WordPairs): number {
@@ -549,8 +546,6 @@ export const RANK_WEIGHTS: RankWeights = Object.freeze({
   slip: 1,
   context: 2.5,
   droppedG: 6,
-  // The benchmarks have no personal dictionaries. This weight lets a personal
-  // or bundled word one slip away outrank a common word two letters away.
   personal: 16,
   twoEdits: -6.12,
   threeEdits: -11.5,
@@ -722,8 +717,6 @@ export function createSpellingRankerFromData(
     const spokenToken = /^[a-z]+$/u.test(normalizedToken);
     const tokenKey = phoneticKey(normalizedToken);
     const soundLimit = soundEditLimit(normalizedToken);
-    // A long sound key can recover "konversashun" even when the first vowel or ending differs.
-    // The shared distance limit still applies, and only close sound matches get the scoring bonus.
     const distinctive = normalizedToken.length > 3 && tokenKey.length >= MIN_DISTINCTIVE_SOUND_KEY;
     const soundCandidates = (spokenToken ? frequencies.soundGroups.get(tokenKey) ?? [] : [])
       .slice(0, SOUND_CANDIDATE_LIMIT)
@@ -873,8 +866,6 @@ export function createSpellingRankerFromData(
     const index = lowerBound(frequencies.sortedWords, normalizedToken);
     const first = frequencies.sortedWords[index];
     const tokenCount = first === normalizedToken ? frequencies.counts.get(normalizedToken) ?? 0 : 0;
-    // Require stronger evidence for extending a likely noun, but still wait on
-    // short or rare prefixes ("lab" → "label") and unknown words.
     const common = normalizedToken.length >= MIN_FINISHED_WORD_LENGTH && tokenCount >= MIN_FINISHED_WORD_COUNT;
     const threshold = common && nounPosition && checker.correct(normalizedToken)
       ? tokenCount * COMMON_COMPLETION_RATIO

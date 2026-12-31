@@ -83,7 +83,6 @@ const OVERLAY_STYLES = `
   .summary .dot { box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 3px var(--cat); }
   .category { flex: none; font-size: 13px; font-weight: 650; }
   .summary { --dim: color-mix(in srgb, var(--paper) 76%, var(--ink)); }
-  /* The card and its host field can use different colour schemes. */
   .summary .category { color: color-mix(in srgb, var(--cat) 42%, var(--paper)); }
   .popover-header button.close { margin-left: auto; margin-right: -4px; flex: none; width: 24px; height: 24px; color: var(--dim); }
   .popover-header button.close:hover { background: color-mix(in srgb, var(--paper) 14%, var(--ink)); color: var(--paper); }
@@ -839,7 +838,6 @@ export function createTypeCheckOverlay(actions: OverlayActions): TypeCheckOverla
   }
 
   function showBadge(field: HTMLElement | DOMRect, state: BadgeState, count: number): void {
-    // Keep the latest state for a live opt-in, without measuring the field on every key while hidden.
     badgeRequest = { field, state, count };
     if (!badgeShown) return;
     if (badgeElement === null) {

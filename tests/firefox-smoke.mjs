@@ -120,7 +120,6 @@ async function checkTab(label, text) {
   return context;
 }
 
-// Give Firefox a chance to close child processes and release the profile before removing it.
 async function closeBrowser() {
   if (browser.exitCode !== null || browser.signalCode !== null) return;
   const exited = once(browser, 'exit');

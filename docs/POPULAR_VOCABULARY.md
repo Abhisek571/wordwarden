@@ -4,8 +4,7 @@ Wordwarden includes a small curated vocabulary for common company, product, and 
 
 ## Behavior
 
-- Recognize approved names, including lowercase variants such as `openai`, `spacex`, and `chatgpt`.
-- Preserve canonical mixed casing when a known name is offered as a spelling suggestion, such as `OpenAI` or `SpaceX`.
+- Accept lowercase forms of known names and use their official capitalization in suggestions.
 - Continue checking nearby misspellings. Unknown capitalized words are not automatically accepted.
 - Keep personal dictionary storage, counts, export, and reset separate from built-in vocabulary.
 - Make no automatic text replacements or network vocabulary lookups.
@@ -20,7 +19,6 @@ Entries are individually selected names, not an imported third-party dictionary 
 | --- | --- |
 | Airbnb | https://www.airbnb.com/ |
 | Android | https://www.android.com/ |
-| ChatGPT, OpenAI | https://openai.com/ |
 | Docker | https://www.docker.com/ |
 | GitHub | https://github.com/ |
 | GitLab | https://about.gitlab.com/ |

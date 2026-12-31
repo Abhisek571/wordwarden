@@ -165,7 +165,6 @@ describe('production correction dataset evaluation', () => {
         const typeMetrics = punctuationByType.get(type) ?? { examples: 0, exact: 0 };
         typeMetrics.examples += 1;
         if (issues.some((issue) => issue.category === 'punctuation' && issue.replacements.length > 0)) punctuationSuggestedRows += 1;
-        // A comma in the wrong position has the right signature but changes the sentence.
         const exact = output.toLowerCase() === target.toLowerCase();
         if (exact) {
           punctuationExactRows += 1;

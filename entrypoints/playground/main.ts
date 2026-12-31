@@ -137,7 +137,6 @@ resetBests?.addEventListener('click', () => {
   if (window.confirm('Reset your typing test average and best?')) void saveTestResult(null).catch(reportSaveFailure);
 });
 
-// Keep the last completed result visible until the next test starts.
 function renderStats(): void {
   if (currentPanel !== null) currentPanel.hidden = test === null;
   if (test === null) return;
@@ -177,7 +176,6 @@ function trackTest(): void {
     if (state === '') delete span.dataset.state;
     else span.dataset.state = state;
   }
-  // Read layout after updating the words, once per word boundary.
   const next = spans[completed];
   if (next instanceof HTMLElement && next !== nextWord) {
     target.scrollTop = next.offsetTop - target.clientHeight / 3;
